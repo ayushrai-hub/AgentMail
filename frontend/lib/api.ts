@@ -1,10 +1,12 @@
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const LAB_TOKEN = process.env.NEXT_PUBLIC_LAB_API_TOKEN || "";
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(LAB_TOKEN ? { Authorization: `Bearer ${LAB_TOKEN}` } : {}),
       ...(init?.headers || {}),
     },
     cache: "no-store",

@@ -309,7 +309,7 @@ class InboxMapping(Base, TimestampMixin):
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     owned: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    __table_args__ = (UniqueConstraint("experiment_id", "role", "inbox_id", name="uq_inbox_mapping"),)
+    __table_args__ = (UniqueConstraint("experiment_scenario_id", "role", "inbox_id", name="uq_inbox_mapping"),)
 
 
 class AuditLog(Base, TimestampMixin):

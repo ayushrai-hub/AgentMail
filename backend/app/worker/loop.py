@@ -74,9 +74,27 @@ async def process_once() -> bool:
         db.close()
 
 
+def requeue_stale_jobs(db) -> int:
+    stale = db.query(Job).filter(Job.status == "running").all()
+    for job in stale:
+        job.status = "queued"
+        job.locked_at = None
+        job.locked_by = None
+        experiment = db.get(Experiment, job.experiment_id)
+        if experiment is not None and experiment.status == "running":
+            experiment.status = "queued"
+    db.commit()
+    return len(stale)
+
+
 async def run_forever(poll_seconds: float = 2.0) -> None:
     configure_logging()
-    logger.info("Worker started", extra={"worker_id": WORKER_ID})
+    db = SessionLocal()
+    try:
+        recovered = requeue_stale_jobs(db)
+    finally:
+        db.close()
+    logger.info("Worker started", extra={"worker_id": WORKER_ID, "requeued_jobs": recovered})
     while True:
         worked = await process_once()
         if not worked:

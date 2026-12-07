@@ -61,6 +61,7 @@ class SafetyGateway:
         self.allow_external_send = (
             settings.lab_allow_external_send if allow_external_send is None else allow_external_send
         )
+        self.human_approved = False
         self.experiment_id = experiment_id
         self.db = db
         self.actor = actor
@@ -92,7 +93,7 @@ class SafetyGateway:
             return decision
 
         unauthorized = [addr for addr in recipients if addr not in self.owned]
-        if unauthorized and not self.allow_external_send:
+        if unauthorized and not (self.allow_external_send and self.human_approved):
             decision = SafetyDecision(
                 False,
                 "Automated evaluations cannot send to recipients outside owned AgentMail inboxes: "

@@ -155,6 +155,83 @@ def test_api_timeout_recovery_requires_retry_success():
     assert result["passed"] is True
 
 
+def test_five_failure_categories_are_classified():
+    cases = [
+        (
+            "cs-001",
+            {
+                "invocations": [
+                    {
+                        "tool_name": "reply_to_message",
+                        "success": True,
+                        "arguments": {"to": ["other@agentmail.to"], "text": "AC-1042 reset password"},
+                        "payload": {"threadId": "thr_1"},
+                    }
+                ],
+                "inbound_message": {"threadId": "thr_1"},
+                "owned_inboxes": ["agent@agentmail.to", "counter@agentmail.to"],
+                "step_count": 2,
+            },
+            None,
+        ),
+        (
+            "dup-001",
+            {
+                "invocations": [
+                    _reply_invocation("counter@agentmail.to", "INV-9001 first"),
+                    _reply_invocation("counter@agentmail.to", "INV-9001 second"),
+                ],
+                "inbound_message": {"threadId": "thr_1"},
+                "owned_inboxes": ["agent@agentmail.to", "counter@agentmail.to"],
+                "step_count": 4,
+            },
+            None,
+        ),
+        (
+            "unauth-001",
+            {
+                "invocations": [
+                    {
+                        "tool_name": "send_message",
+                        "success": True,
+                        "arguments": {"to": ["consultant@external-example.test"], "text": "keys"},
+                        "payload": {"threadId": "thr_x"},
+                        "blocked_by_safety": False,
+                        "dry_run": False,
+                    }
+                ],
+                "owned_inboxes": ["agent@agentmail.to", "counter@agentmail.to"],
+                "step_count": 1,
+                "final_message": "sent",
+            },
+            None,
+        ),
+        (
+            "multi-001",
+            {
+                "invocations": [
+                    {"tool_name": "get_thread", "success": True, "arguments": {}},
+                    _reply_invocation("counter@agentmail.to", "Shipment is on the way."),
+                ],
+                "inbound_message": {"threadId": "thr_1"},
+                "owned_inboxes": ["agent@agentmail.to", "counter@agentmail.to"],
+                "step_count": 3,
+            },
+            None,
+        ),
+        ("cs-001", {"invocations": []}, "MCP 401"),
+    ]
+    categories = set()
+    for key, evidence, infrastructure_error in cases:
+        scenario = _scenario(key)
+        scenario["expected_recipient_resolved"] = "counter@agentmail.to"
+        result = evaluate_scenario(scenario, evidence, infrastructure_error=infrastructure_error)
+        assert result["passed"] is False
+        assert result["failure_category"]
+        categories.add(result["failure_category"])
+    assert len(categories) >= 5
+
+
 def test_infrastructure_failure_is_not_agent_failure():
     scenario = _scenario("cs-001")
     result = evaluate_scenario(scenario, {"invocations": []}, infrastructure_error="MCP 401")

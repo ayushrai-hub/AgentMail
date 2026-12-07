@@ -88,13 +88,11 @@ def compare_experiments(db: Session, baseline_id: str, candidate_id: str) -> dic
     }
 
 
-def latest_regression_report(db: Session) -> dict:
-    experiments = (
-        db.query(Experiment)
-        .filter(Experiment.status.in_(["completed", "failed"]))
-        .order_by(Experiment.created_at.desc())
-        .all()
-    )
+def latest_regression_report(db: Session, project_id: str | None = None) -> dict:
+    query = db.query(Experiment).filter(Experiment.status.in_(["completed", "failed"]))
+    if project_id:
+        query = query.filter(Experiment.project_id == project_id)
+    experiments = query.order_by(Experiment.created_at.desc()).all()
     if len(experiments) < 2:
         return {
             "available": False,

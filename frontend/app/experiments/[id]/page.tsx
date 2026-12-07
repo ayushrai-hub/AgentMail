@@ -12,7 +12,21 @@ export default function ExperimentDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api(`/api/experiments/${params.id}`).then(setData).catch((err) => setError(err.message));
+    let cancelled = false;
+    async function load() {
+      try {
+        const payload = await api(`/api/experiments/${params.id}`);
+        if (!cancelled) setData(payload);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+      }
+    }
+    load();
+    const timer = setInterval(load, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [params.id]);
 
   if (error) return <p className="text-fail">{error}</p>;
@@ -38,7 +52,7 @@ export default function ExperimentDetailPage() {
           </Link>
         </p>
       )}
-      <div className="mt-5 grid grid-cols-4 gap-3">
+      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="border border-line bg-panel p-3">
           <div className="text-xs text-mute">Pass rate</div>
           <div className="font-mono text-lg">{formatRate(summary.task_completion_rate)}</div>
@@ -56,6 +70,7 @@ export default function ExperimentDetailPage() {
           <div className="font-mono text-lg">{summary.average_latency_ms ?? "—"}</div>
         </div>
       </div>
+      {data.scenarios.length === 0 && <p className="mt-4 text-sm text-mute">No scenario results yet. Progress updates while the worker runs.</p>}
       <table className="mt-6">
         <thead>
           <tr>

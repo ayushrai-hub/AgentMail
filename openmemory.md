@@ -63,3 +63,11 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - LLM judge runs only for semantic response-quality scenarios when enabled
 - Tool arguments and responses are persisted after redaction
 - Trace list filters by experiment, execution, status, and name
+- API lists and metrics are scoped to the default project
+- LAB_API_TOKEN, when set, protects API routes except health
+- External send enablement requires approved_by human approval
+- Backup/restore scripts live in scripts/ and docs/BACKUP.md
+- Sensitive email retention policy is documented in docs/RETENTION.md
+- Dashboard pages expose loading, empty, and error states from persisted API data
+- Inbox mappings are unique per scenario so free-plan inbox reuse can persist across a 32-scenario experiment
+- Worker startup requeues stale running jobs after a crash

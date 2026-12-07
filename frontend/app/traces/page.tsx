@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 function TracesInner() {
   const params = useSearchParams();
   const execution = params.get("execution") || "";
-  const [traces, setTraces] = useState<any[]>([]);
+  const [traces, setTraces] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [name, setName] = useState("");
@@ -77,6 +77,8 @@ function TracesInner() {
         </button>
       </form>
       {error && <p className="mt-3 text-fail">{error}</p>}
+      {traces === null && !error && <p className="mt-3 text-sm text-mute">Loading traces…</p>}
+      {traces && traces.length === 0 && <p className="mt-3 text-sm text-mute">No traces match the current filters.</p>}
       <table className="mt-5">
         <thead>
           <tr>
@@ -87,7 +89,7 @@ function TracesInner() {
           </tr>
         </thead>
         <tbody>
-          {traces.map((trace) => (
+          {(traces || []).map((trace) => (
             <tr key={trace.id}>
               <td>
                 <Link className="text-accent" href={`/traces/${trace.id}`}>

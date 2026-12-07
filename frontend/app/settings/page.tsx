@@ -8,6 +8,7 @@ export default function SettingsPage() {
   const [probe, setProbe] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [approver, setApprover] = useState("");
 
   async function load() {
     const payload = await api("/api/settings");
@@ -21,12 +22,18 @@ export default function SettingsPage() {
   async function toggle(key: "dry_run" | "allow_external_send") {
     if (!data) return;
     const next = !Boolean(data.settings?.[key]?.enabled);
+    if (key === "allow_external_send" && next && !approver.trim()) {
+      setError("External email requires a human approver name.");
+      return;
+    }
     setSaving(key);
     setError(null);
     try {
       await api(`/api/settings/${key}`, {
         method: "PUT",
-        body: JSON.stringify({ value: { enabled: next } }),
+        body: JSON.stringify({
+          value: key === "allow_external_send" ? { enabled: next, approved_by: next ? approver.trim() : "" } : { enabled: next },
+        }),
       });
       await load();
     } catch (err) {
@@ -50,6 +57,16 @@ export default function SettingsPage() {
     <div>
       <h1 className="text-2xl font-semibold">Settings</h1>
       {error && <p className="mt-3 text-fail">{error}</p>}
+      {!data && !error && <p className="mt-4 text-sm text-mute">Loading settings…</p>}
+      <label className="mt-4 block text-sm text-mute">
+        Human approver for external send
+        <input
+          className="mt-1 w-full border border-line bg-panel px-3 py-2 text-sm text-paper"
+          value={approver}
+          onChange={(e) => setApprover(e.target.value)}
+          placeholder="Operator name"
+        />
+      </label>
       <div className="mt-5 grid gap-3 md:grid-cols-2">
         <label className="flex items-center justify-between border border-line bg-panel px-4 py-3 text-sm">
           <span>Force dry-run for agent outbound tools</span>

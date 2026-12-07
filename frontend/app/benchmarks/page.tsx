@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 import { api, formatRate } from "@/lib/api";
 
 export default function BenchmarksPage() {
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<any[] | null>(null);
   const [regressions, setRegressions] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     Promise.all([api<{ experiments: any[] }>("/api/benchmarks"), api("/api/regressions")])
@@ -17,6 +18,10 @@ export default function BenchmarksPage() {
       .catch((err) => setError(err.message));
   }, []);
 
+  const filtered = (rows || []).filter((row) =>
+    [row.name, row.configuration_name, row.model, row.status, row.dataset_version].join(" ").toLowerCase().includes(query.toLowerCase()),
+  );
+
   return (
     <div>
       <h1 className="text-2xl font-semibold">Benchmark Comparison</h1>
@@ -24,6 +29,15 @@ export default function BenchmarksPage() {
         Completed and failed experiments with persisted summaries. Failed infrastructure runs remain comparable.
       </p>
       {error && <p className="mt-3 text-fail">{error}</p>}
+      <input
+        className="mt-4 w-full border border-line bg-panel px-3 py-2 text-sm"
+        placeholder="Filter by experiment, configuration, model, or status"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {rows === null && !error && <p className="mt-4 text-sm text-mute">Loading benchmark rows…</p>}
+      {rows && rows.length === 0 && <p className="mt-2 text-sm text-mute">No finished experiments to compare yet.</p>}
+      {rows && rows.length > 0 && filtered.length === 0 && <p className="mt-2 text-sm text-mute">No benchmark rows match this filter.</p>}
       <table className="mt-5">
         <thead>
           <tr>
@@ -40,7 +54,7 @@ export default function BenchmarksPage() {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {filtered.map((row) => (
             <tr key={row.experiment_id}>
               <td>
                 <div>{row.name}</div>

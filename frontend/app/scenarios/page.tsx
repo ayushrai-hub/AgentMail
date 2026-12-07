@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 
 export default function ScenariosPage() {
-  const [scenarios, setScenarios] = useState<any[]>([]);
+  const [scenarios, setScenarios] = useState<any[] | null>(null);
   const [datasets, setDatasets] = useState<any[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +25,7 @@ export default function ScenariosPage() {
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
-    return scenarios.filter((item) =>
+    return (scenarios || []).filter((item) =>
       [item.scenario_key, item.name, item.category, item.difficulty].join(" ").toLowerCase().includes(q),
     );
   }, [scenarios, query]);
@@ -102,6 +102,9 @@ export default function ScenariosPage() {
       />
       {error && <p className="mt-3 text-fail">{error}</p>}
       {status && <p className="mt-3 text-sm text-mute">{status}</p>}
+      {scenarios === null && !error && <p className="mt-3 text-sm text-mute">Loading persisted scenarios…</p>}
+      {scenarios && scenarios.length === 0 && <p className="mt-3 text-sm text-mute">No persisted scenarios in the current dataset.</p>}
+      {scenarios && scenarios.length > 0 && filtered.length === 0 && <p className="mt-3 text-sm text-mute">No scenarios match this filter.</p>}
       <table className="mt-4">
         <thead>
           <tr>

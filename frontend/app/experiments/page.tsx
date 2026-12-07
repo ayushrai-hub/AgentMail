@@ -15,7 +15,7 @@ type Experiment = {
 };
 
 export default function ExperimentsPage() {
-  const [experiments, setExperiments] = useState<Experiment[]>([]);
+  const [experiments, setExperiments] = useState<Experiment[] | null>(null);
   const [configs, setConfigs] = useState<{ id: string; name: string; model: string }[]>([]);
   const [datasets, setDatasets] = useState<{ id: string; name: string; version: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +23,7 @@ export default function ExperimentsPage() {
   const [configId, setConfigId] = useState("");
   const [datasetId, setDatasetId] = useState("");
   const [dryRun, setDryRun] = useState(true);
+  const [query, setQuery] = useState("");
 
   async function load() {
     const [exp, cfg, ds] = await Promise.all([
@@ -92,6 +93,17 @@ export default function ExperimentsPage() {
         </button>
       </form>
       {error && <p className="mt-3 text-sm text-fail">{error}</p>}
+      <input
+        className="mt-4 w-full border border-line bg-panel px-3 py-2 text-sm"
+        placeholder="Filter by name, status, or dataset"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {experiments === null && !error && <p className="mt-4 text-sm text-mute">Loading experiments…</p>}
+      {experiments && experiments.length === 0 && <p className="mt-4 text-sm text-mute">No experiments yet. Create one to queue the worker.</p>}
+      {experiments && experiments.length > 0 && experiments.filter((item) => [item.name, item.status, item.dataset_version].join(" ").toLowerCase().includes(query.toLowerCase())).length === 0 && (
+        <p className="mt-4 text-sm text-mute">No experiments match this filter.</p>
+      )}
       <table className="mt-6">
         <thead>
           <tr>
@@ -103,7 +115,9 @@ export default function ExperimentsPage() {
           </tr>
         </thead>
         <tbody>
-          {experiments.map((item) => (
+          {(experiments || [])
+            .filter((item) => [item.name, item.status, item.dataset_version].join(" ").toLowerCase().includes(query.toLowerCase()))
+            .map((item) => (
             <tr key={item.id}>
               <td>
                 <Link className="text-accent" href={`/experiments/${item.id}`}>

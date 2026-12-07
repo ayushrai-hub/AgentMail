@@ -65,7 +65,7 @@ The API never executes scenarios in a request handler. Creating an experiment wr
 | HTTP API | `backend/app/main.py`, `backend/app/api/` | Health, CRUD, metrics, probe |
 | Config | `backend/app/config.py` | Environment-backed settings |
 | Persistence | `backend/app/db/`, `backend/app/models.py` | SQLAlchemy models and sessions |
-| Migrations | `backend/alembic/` | Schema version `0f0e215b5040` |
+| Migrations | `backend/alembic/` | Schema version `8c4e1a92d6b1` |
 | Seed | `backend/app/seed.py` | Default user, project, configs, 32 scenarios |
 | MCP | `backend/app/mcp/` | Streamable HTTP client and protocol parsing |
 | AgentMail | `backend/app/agentmail/service.py` | Inbox, send, inbound wait, REST probe |

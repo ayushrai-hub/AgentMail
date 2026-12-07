@@ -48,6 +48,7 @@ The judge is never the sole source of truth for objective outcomes.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `LAB_API_TOKEN` | empty | When set, API routes except `/health` require `Authorization: Bearer <token>` |
 | `LAB_DRY_RUN` | `false` | Process-level dry-run |
 | `LAB_ALLOW_EXTERNAL_SEND` | `false` | Must stay false for automated evaluations |
 | `LAB_MAX_AGENT_STEPS` | `12` | Seeded agent step budget |
@@ -72,6 +73,7 @@ Traces used by the dashboard are persisted in PostgreSQL. OpenTelemetry spans ar
 | Variable | File | Default | Purpose |
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | `frontend/.env.local` | `http://localhost:8010` | Browser API base URL |
+| `NEXT_PUBLIC_LAB_API_TOKEN` | `frontend/.env.local` | empty | Lab access token sent to the API. This is not an AgentMail or model provider secret. |
 
 If the variable is missing, `frontend/lib/api.ts` falls back to `http://localhost:8000`. Local setup should keep `8010` because port `8000` is not this lab's API.
 

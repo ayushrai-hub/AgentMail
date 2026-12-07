@@ -30,6 +30,9 @@ export default function FailuresPage() {
           <p className="text-sm text-mute">Loading failure counts…</p>
         )}
       </div>
+      {data && (data.by_category || []).length === 0 && (
+        <p className="mt-4 text-sm text-mute">No failed evaluations yet.</p>
+      )}
       <table className="mt-6">
         <thead>
           <tr>

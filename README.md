@@ -20,6 +20,9 @@ See:
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) — dependency review
 - [docs/AGENTMAIL_INTEGRATION.md](docs/AGENTMAIL_INTEGRATION.md) — AgentMail integration checklist evidence
 - [docs/AGENT_RUNTIME.md](docs/AGENT_RUNTIME.md) — agent runtime checklist evidence
+- [docs/BACKUP.md](docs/BACKUP.md) — backup, restore, and migration rollback
+- [docs/RETENTION.md](docs/RETENTION.md) — sensitive email retention policy
+- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — latest persisted benchmark report
 
 ```
 Next.js dashboard → FastAPI → PostgreSQL
@@ -127,6 +130,9 @@ Failed runs are preserved.
 ```bash
 cd backend
 pytest -q
+
+cd ../frontend
+npm test
 ```
 
 Live AgentMail tests run only when `AGENTMAIL_API_KEY` is set. They use inbox-to-inbox mail and never send to arbitrary external recipients.

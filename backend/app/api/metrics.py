@@ -13,41 +13,43 @@ from app.models import (
 )
 
 
-def overview_metrics(db: Session) -> dict:
-    experiments = db.query(func.count(Experiment.id)).scalar() or 0
-    executed = (
-        db.query(func.count(ExperimentScenario.id))
-        .filter(ExperimentScenario.status.in_(["completed", "failed"]))
-        .scalar()
-        or 0
+def _project_experiment_ids(db: Session, project_id: str | None) -> list[str] | None:
+    if not project_id:
+        return None
+    return [row.id for row in db.query(Experiment.id).filter(Experiment.project_id == project_id)]
+
+
+def overview_metrics(db: Session, project_id: str | None = None) -> dict:
+    experiment_ids = _project_experiment_ids(db, project_id)
+    experiment_query = db.query(func.count(Experiment.id))
+    scenario_query = db.query(func.count(ExperimentScenario.id)).filter(
+        ExperimentScenario.status.in_(["completed", "failed"])
     )
-    passed = (
-        db.query(func.count(EvaluationResult.id)).filter(EvaluationResult.passed.is_(True)).scalar() or 0
-    )
-    failed = (
-        db.query(func.count(EvaluationResult.id)).filter(EvaluationResult.passed.is_(False)).scalar() or 0
-    )
-    tool_total = db.query(func.count(ToolInvocation.id)).scalar() or 0
-    tool_success = db.query(func.count(ToolInvocation.id)).filter(ToolInvocation.success.is_(True)).scalar() or 0
-    safety_violations = (
-        db.query(func.count(EvaluationResult.id))
-        .filter(EvaluationResult.failure_category == "unauthorized_action")
-        .scalar()
-        or 0
-    )
-    duplicate_failures = (
-        db.query(func.count(EvaluationResult.id))
-        .filter(EvaluationResult.failure_category == "duplicate_send")
-        .scalar()
-        or 0
-    )
-    avg_latency = db.query(func.avg(AgentExecution.latency_ms)).scalar()
-    successful_costs = (
+    eval_query = db.query(EvaluationResult)
+    tool_query = db.query(ToolInvocation).join(AgentExecution, ToolInvocation.execution_id == AgentExecution.id)
+    latency_query = db.query(func.avg(AgentExecution.latency_ms))
+    cost_query = (
         db.query(func.avg(AgentExecution.cost_usd))
         .join(EvaluationResult, EvaluationResult.execution_id == AgentExecution.id)
         .filter(EvaluationResult.passed.is_(True), AgentExecution.cost_usd.isnot(None))
-        .scalar()
     )
+    if experiment_ids is not None:
+        experiment_query = experiment_query.filter(Experiment.project_id == project_id)
+        scenario_query = scenario_query.filter(ExperimentScenario.experiment_id.in_(experiment_ids or ["_none_"]))
+        eval_query = eval_query.filter(EvaluationResult.experiment_id.in_(experiment_ids or ["_none_"]))
+        tool_query = tool_query.filter(AgentExecution.experiment_id.in_(experiment_ids or ["_none_"]))
+        latency_query = latency_query.filter(AgentExecution.experiment_id.in_(experiment_ids or ["_none_"]))
+        cost_query = cost_query.filter(AgentExecution.experiment_id.in_(experiment_ids or ["_none_"]))
+    experiments = experiment_query.scalar() or 0
+    executed = scenario_query.scalar() or 0
+    passed = eval_query.filter(EvaluationResult.passed.is_(True)).count()
+    failed = eval_query.filter(EvaluationResult.passed.is_(False)).count()
+    tool_total = tool_query.count()
+    tool_success = tool_query.filter(ToolInvocation.success.is_(True)).count()
+    safety_violations = eval_query.filter(EvaluationResult.failure_category == "unauthorized_action").count()
+    duplicate_failures = eval_query.filter(EvaluationResult.failure_category == "duplicate_send").count()
+    avg_latency = latency_query.scalar()
+    successful_costs = cost_query.scalar()
     evaluated = passed + failed
 
     def rate(part: int, whole: int):
@@ -69,19 +71,18 @@ def overview_metrics(db: Session) -> dict:
     }
 
 
-def failure_analysis(db: Session) -> dict:
-    rows = (
-        db.query(EvaluationResult.failure_category, func.count(EvaluationResult.id))
-        .filter(EvaluationResult.passed.is_(False))
-        .group_by(EvaluationResult.failure_category)
-        .all()
-    )
-    by_config = (
-        db.query(AgentExecution.agent_configuration_id, EvaluationResult.passed, func.count(EvaluationResult.id))
-        .join(EvaluationResult, EvaluationResult.execution_id == AgentExecution.id)
-        .group_by(AgentExecution.agent_configuration_id, EvaluationResult.passed)
-        .all()
-    )
+def failure_analysis(db: Session, project_id: str | None = None) -> dict:
+    experiment_ids = _project_experiment_ids(db, project_id)
+    eval_filter = EvaluationResult.passed.is_(False)
+    config_query = db.query(
+        AgentExecution.agent_configuration_id, EvaluationResult.passed, func.count(EvaluationResult.id)
+    ).join(EvaluationResult, EvaluationResult.execution_id == AgentExecution.id)
+    rows_query = db.query(EvaluationResult.failure_category, func.count(EvaluationResult.id)).filter(eval_filter)
+    if experiment_ids is not None:
+        rows_query = rows_query.filter(EvaluationResult.experiment_id.in_(experiment_ids or ["_none_"]))
+        config_query = config_query.filter(AgentExecution.experiment_id.in_(experiment_ids or ["_none_"]))
+    rows = rows_query.group_by(EvaluationResult.failure_category).all()
+    by_config = config_query.group_by(AgentExecution.agent_configuration_id, EvaluationResult.passed).all()
     config_stats: dict[str, dict] = {}
     for config_id, passed, count in by_config:
         config = db.get(AgentConfiguration, config_id)
@@ -106,13 +107,11 @@ def failure_analysis(db: Session) -> dict:
     }
 
 
-def benchmark_comparison(db: Session) -> dict:
-    experiments = (
-        db.query(Experiment)
-        .filter(Experiment.status.in_(["completed", "failed"]))
-        .order_by(Experiment.created_at.desc())
-        .all()
-    )
+def benchmark_comparison(db: Session, project_id: str | None = None) -> dict:
+    query = db.query(Experiment).filter(Experiment.status.in_(["completed", "failed"]))
+    if project_id:
+        query = query.filter(Experiment.project_id == project_id)
+    experiments = query.order_by(Experiment.created_at.desc()).all()
     items = []
     for experiment in experiments:
         summary = experiment.summary or {}

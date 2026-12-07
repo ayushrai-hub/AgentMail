@@ -1,7 +1,8 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.routes import router
 from app.config import get_settings
@@ -34,4 +35,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def require_lab_token(request: Request, call_next):
+    token = get_settings().lab_api_token
+    if token and request.method != "OPTIONS" and request.url.path not in {"/health", "/docs", "/openapi.json", "/redoc"}:
+        header = request.headers.get("authorization") or ""
+        if header != f"Bearer {token}":
+            return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+    return await call_next(request)
+
+
 app.include_router(router)

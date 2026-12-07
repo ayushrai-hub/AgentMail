@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 export default function ConfigurationsPage() {
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("custom-config");
   const [provider, setProvider] = useState("openai");
@@ -37,7 +37,7 @@ export default function ConfigurationsPage() {
     <div>
       <h1 className="text-2xl font-semibold">Agent Configurations</h1>
       <form onSubmit={onSubmit} className="mt-5 grid gap-3 border border-line bg-panel p-4">
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <input className="border border-line bg-ink px-3 py-2 text-sm" value={name} onChange={(e) => setName(e.target.value)} />
           <select className="border border-line bg-ink px-3 py-2 text-sm" value={provider} onChange={(e) => setProvider(e.target.value)}>
             <option value="openai">openai</option>
@@ -51,6 +51,8 @@ export default function ConfigurationsPage() {
         </button>
       </form>
       {error && <p className="mt-3 text-fail">{error}</p>}
+      {rows === null && !error && <p className="mt-4 text-sm text-mute">Loading configurations…</p>}
+      {rows && rows.length === 0 && <p className="mt-4 text-sm text-mute">No agent configurations yet.</p>}
       <table className="mt-6">
         <thead>
           <tr>
@@ -62,7 +64,7 @@ export default function ConfigurationsPage() {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {(rows || []).map((row) => (
             <tr key={row.id}>
               <td>{row.name}</td>
               <td>{row.provider}</td>

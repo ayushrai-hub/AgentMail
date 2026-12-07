@@ -36,6 +36,7 @@ class Settings(BaseSettings):
 
     lab_dry_run: bool = False
     lab_allow_external_send: bool = False
+    lab_api_token: str = ""
     lab_max_agent_steps: int = 12
     lab_agent_timeout_seconds: int = 120
     lab_inbound_wait_seconds: int = 45

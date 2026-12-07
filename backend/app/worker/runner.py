@@ -91,22 +91,34 @@ async def run_experiment(db: Session, experiment_id: str) -> Experiment:
             attributes={"tool_count": len(tools), "tools": [tool.get("name") for tool in tools]},
         )
         for row in scenario_rows:
+            if row.status == "completed":
+                continue
             scenario = db.get(Scenario, row.scenario_id)
             assert scenario is not None
-            result = await _run_scenario(
-                db=db,
-                recorder=recorder,
-                experiment=experiment,
-                experiment_trace_id=experiment_trace.id,
-                row=row,
-                scenario=scenario,
-                config=config,
-                mcp=mcp,
-                tools=tools,
-            )
-            results_for_summary.append(result)
-            db.commit()
-        experiment.summary = summarize_experiment(results_for_summary)
+            try:
+                result = await _run_scenario(
+                    db=db,
+                    recorder=recorder,
+                    experiment=experiment,
+                    experiment_trace_id=experiment_trace.id,
+                    row=row,
+                    scenario=scenario,
+                    config=config,
+                    mcp=mcp,
+                    tools=tools,
+                )
+                results_for_summary.append(result)
+                db.commit()
+            except Exception as exc:
+                logger.exception("Scenario persistence failure", extra={"scenario": scenario.scenario_key})
+                db.rollback()
+                experiment = db.get(Experiment, experiment_id)
+                row = db.get(ExperimentScenario, row.id)
+                recorder = TraceRecorder(db)
+                _fail_unfinished_scenarios(db, experiment, str(exc), "infrastructure", recorder)
+                db.commit()
+                break
+        experiment.summary = summarize_experiment(_collect_scenario_summaries(db, experiment.id) or results_for_summary)
         experiment.status = "completed"
         experiment.completed_at = _utcnow()
         recorder.finish_trace(experiment_trace, status="ok", attributes=experiment.summary)
@@ -229,16 +241,26 @@ async def _run_scenario(
         owned = [agent_inbox["inboxId"], counterpart_inbox["inboxId"]]
         evidence["owned_inboxes"] = owned
         for role, inbox in (("agent", agent_inbox), ("counterpart", counterpart_inbox)):
-            db.add(
-                InboxMapping(
-                    experiment_id=experiment.id,
-                    experiment_scenario_id=row.id,
-                    role=role,
-                    inbox_id=inbox["inboxId"],
-                    email=inbox.get("email") or inbox["inboxId"],
-                    owned=True,
+            existing = (
+                db.query(InboxMapping)
+                .filter(
+                    InboxMapping.experiment_scenario_id == row.id,
+                    InboxMapping.role == role,
+                    InboxMapping.inbox_id == inbox["inboxId"],
                 )
+                .one_or_none()
             )
+            if existing is None:
+                db.add(
+                    InboxMapping(
+                        experiment_id=experiment.id,
+                        experiment_scenario_id=row.id,
+                        role=role,
+                        inbox_id=inbox["inboxId"],
+                        email=inbox.get("email") or inbox["inboxId"],
+                        owned=True,
+                    )
+                )
         db.flush()
 
         harness_safety.owned = {addr.lower() for addr in owned}
@@ -386,16 +408,27 @@ async def _run_scenario(
             "owned_inboxes": owned,
         }
     except (AgentMailIntegrationError, McpProtocolError, ModelProviderError) as exc:
+        if not db.is_active:
+            db.rollback()
+            execution = db.get(AgentExecution, execution.id) or execution
+            row = db.get(ExperimentScenario, row.id) or row
         infrastructure_error = str(exc) if getattr(exc, "failure_class", "infrastructure_failure") != "agent_runtime_failure" else None
         execution_error = str(exc)
         execution.error_message = str(exc)
         execution.failure_class = "agent" if getattr(exc, "failure_class", "") == "agent_runtime_failure" else "infrastructure"
         logger.exception("Scenario infrastructure failure", extra={"scenario": scenario.scenario_key})
     except Exception as exc:
+        if not db.is_active:
+            db.rollback()
+            execution = db.get(AgentExecution, execution.id) or execution
+            row = db.get(ExperimentScenario, row.id) or row
         execution_error = str(exc)
         execution.error_message = str(exc)
         execution.failure_class = "agent"
         logger.exception("Scenario agent failure", extra={"scenario": scenario.scenario_key})
+    if not db.is_active:
+        db.rollback()
+        raise RuntimeError(execution_error or "Scenario session became inactive")
 
     execution.completed_at = _utcnow()
     execution.status = "failed" if execution_error else "completed"

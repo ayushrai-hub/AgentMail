@@ -4,6 +4,8 @@ Base URL: `http://localhost:8010`
 
 All responses are JSON. Errors use FastAPI's `{ "detail": ... }` shape. The API does not execute experiments.
 
+When `LAB_API_TOKEN` is set, every route except `/health`, `/docs`, `/openapi.json`, and `/redoc` requires `Authorization: Bearer <token>`. Experiment, dataset, trace, failure, benchmark, and regression reads are scoped to the default project.
+
 CORS origins: `http://localhost:3000` and `FRONTEND_ORIGIN` if configured.
 
 ## Health
@@ -209,6 +211,12 @@ Request: `{ "value": { ... } }`
 Response: `{ "key", "value" }`
 
 If the key does not exist, the API creates it. Seeded keys are `dry_run`, `allow_external_send`, and `retention_days`. The worker currently reads `dry_run.enabled`. Automated experiments still keep `allow_external_send=false`.
+
+Enabling `allow_external_send` requires `{ "value": { "enabled": true, "approved_by": "operator name" } }`. The change is written to the audit log.
+
+### `GET /api/audit-logs`
+
+Returns recent safety decisions and setting changes for the default project. Details are stored after redaction.
 
 ### `POST /api/integrations/agentmail/probe`
 

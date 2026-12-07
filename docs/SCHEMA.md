@@ -5,8 +5,9 @@
 - Engine: PostgreSQL 16
 - ORM: SQLAlchemy 2 models in `backend/app/models.py`
 - Migrations: Alembic
-- Head revision: `0f0e215b5040` (`initial reliability lab schema`)
-- Live database `agentmail_lab` is at that head
+- Head revision: `8c4e1a92d6b1` (`allow reused inboxes to map per scenario`)
+- Previous revision: `0f0e215b5040` (`initial reliability lab schema`)
+- Live database `agentmail_lab` is at the current head
 - Application tables: 19, plus Alembic’s `alembic_version`
 - JSON columns use `JSON` with a PostgreSQL `JSONB` variant
 
@@ -57,7 +58,7 @@ alembic upgrade head
 | `experiment_scenarios` | Per-scenario outcome | unique `(experiment_id, scenario_id)` |
 | `jobs` | Persistent worker queue | status, locked_by, attempts |
 | `agent_executions` | Agent run for one scenario | failure_class, latency, token_usage, cost, evidence |
-| `inbox_mappings` | Owned inbox assignment | unique `(experiment_id, role, inbox_id)` |
+| `inbox_mappings` | Owned inbox assignment | unique `(experiment_scenario_id, role, inbox_id)` so reused owned inboxes can be recorded for every scenario |
 
 ### Observability and evaluation
 
@@ -101,4 +102,4 @@ experiments 1─* audit_logs
 
 ## Downgrade
 
-Revision `0f0e215b5040` includes a full downgrade that drops indexes then tables in dependency order.
+Revision `8c4e1a92d6b1` downgrades by restoring the original inbox mapping uniqueness on `(experiment_id, role, inbox_id)`. Revision `0f0e215b5040` includes a full downgrade that drops indexes then tables in dependency order.

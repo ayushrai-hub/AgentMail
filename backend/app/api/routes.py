@@ -17,6 +17,7 @@ from app.models import (
     JudgeEvaluation,
     AgentConfiguration,
     AgentExecution,
+    AuditLog,
     EvaluationAssertion,
     EvaluationResult,
     Experiment,
@@ -41,6 +42,14 @@ def _project(db: Session) -> Project:
     return project
 
 
+def _owned_experiment(db: Session, experiment_id: str) -> Experiment:
+    project = _project(db)
+    experiment = db.get(Experiment, experiment_id)
+    if experiment is None or experiment.project_id != project.id:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    return experiment
+
+
 @router.get("/health")
 def health(db: Session = Depends(get_db)) -> dict:
     db.execute(__import__("sqlalchemy").text("SELECT 1"))
@@ -56,14 +65,14 @@ def health(db: Session = Depends(get_db)) -> dict:
 
 @router.get("/api/overview")
 def overview(db: Session = Depends(get_db)) -> dict:
-    _project(db)
-    return overview_metrics(db)
+    project = _project(db)
+    return overview_metrics(db, project.id)
 
 
 @router.get("/api/experiments")
 def list_experiments(db: Session = Depends(get_db)) -> dict:
-    _project(db)
-    rows = db.query(Experiment).order_by(Experiment.created_at.desc()).all()
+    project = _project(db)
+    rows = db.query(Experiment).filter(Experiment.project_id == project.id).order_by(Experiment.created_at.desc()).all()
     return {
         "experiments": [
             {
@@ -90,7 +99,12 @@ def create_experiment(payload: ExperimentCreate, db: Session = Depends(get_db)) 
     project = _project(db)
     config = db.get(AgentConfiguration, payload.agent_configuration_id)
     dataset = db.get(ScenarioDataset, payload.dataset_id)
-    if config is None or dataset is None:
+    if (
+        config is None
+        or dataset is None
+        or config.project_id != project.id
+        or dataset.project_id != project.id
+    ):
         raise HTTPException(status_code=400, detail="Unknown agent configuration or dataset")
     settings = get_settings()
     experiment = Experiment(
@@ -126,9 +140,7 @@ def create_experiment(payload: ExperimentCreate, db: Session = Depends(get_db)) 
 
 @router.get("/api/experiments/{experiment_id}")
 def get_experiment(experiment_id: str, db: Session = Depends(get_db)) -> dict:
-    experiment = db.get(Experiment, experiment_id)
-    if experiment is None:
-        raise HTTPException(status_code=404, detail="Experiment not found")
+    experiment = _owned_experiment(db, experiment_id)
     rows = db.query(ExperimentScenario).filter(ExperimentScenario.experiment_id == experiment_id).all()
     scenario_results = []
     for row in rows:
@@ -210,8 +222,13 @@ def get_experiment(experiment_id: str, db: Session = Depends(get_db)) -> dict:
 
 @router.get("/api/datasets")
 def list_datasets(db: Session = Depends(get_db)) -> dict:
-    _project(db)
-    rows = db.query(ScenarioDataset).order_by(ScenarioDataset.created_at.desc()).all()
+    project = _project(db)
+    rows = (
+        db.query(ScenarioDataset)
+        .filter(ScenarioDataset.project_id == project.id)
+        .order_by(ScenarioDataset.created_at.desc())
+        .all()
+    )
     return {
         "datasets": [
             {
@@ -229,7 +246,11 @@ def list_datasets(db: Session = Depends(get_db)) -> dict:
 
 @router.get("/api/datasets/export")
 def export_current_dataset(dataset_id: str | None = None, db: Session = Depends(get_db)) -> dict:
-    _project(db)
+    project = _project(db)
+    if dataset_id:
+        dataset = db.get(ScenarioDataset, dataset_id)
+        if dataset is None or dataset.project_id != project.id:
+            raise HTTPException(status_code=404, detail="Dataset not found")
     try:
         return export_dataset(db, dataset_id)
     except ScenarioDatasetError as exc:
@@ -247,7 +268,11 @@ def import_scenario_dataset(payload: DatasetImport, db: Session = Depends(get_db
 
 @router.get("/api/datasets/duplicates")
 def dataset_duplicates(dataset_id: str | None = None, db: Session = Depends(get_db)) -> dict:
-    _project(db)
+    project = _project(db)
+    if dataset_id:
+        dataset = db.get(ScenarioDataset, dataset_id)
+        if dataset is None or dataset.project_id != project.id:
+            raise HTTPException(status_code=404, detail="Dataset not found")
     payload = export_dataset(db, dataset_id)
     duplicates = detect_duplicates(payload.get("scenarios") or [])
     return {
@@ -260,12 +285,22 @@ def dataset_duplicates(dataset_id: str | None = None, db: Session = Depends(get_
 
 @router.get("/api/scenarios")
 def list_scenarios(dataset_id: str | None = None, db: Session = Depends(get_db)) -> dict:
-    _project(db)
-    query = db.query(Scenario)
+    project = _project(db)
+    query = db.query(Scenario).join(ScenarioDataset, Scenario.dataset_id == ScenarioDataset.id).filter(
+        ScenarioDataset.project_id == project.id
+    )
     if dataset_id:
+        dataset = db.get(ScenarioDataset, dataset_id)
+        if dataset is None or dataset.project_id != project.id:
+            raise HTTPException(status_code=404, detail="Dataset not found")
         query = query.filter(Scenario.dataset_id == dataset_id)
     else:
-        latest = db.query(ScenarioDataset).order_by(ScenarioDataset.created_at.desc()).first()
+        latest = (
+            db.query(ScenarioDataset)
+            .filter(ScenarioDataset.project_id == project.id)
+            .order_by(ScenarioDataset.created_at.desc())
+            .first()
+        )
         if latest is not None:
             query = query.filter(Scenario.dataset_id == latest.id)
     rows = query.order_by(Scenario.scenario_key).all()
@@ -340,8 +375,10 @@ def list_traces(
     name: str | None = None,
     db: Session = Depends(get_db),
 ) -> dict:
-    query = db.query(Trace)
+    project = _project(db)
+    query = db.query(Trace).join(Experiment, Trace.experiment_id == Experiment.id).filter(Experiment.project_id == project.id)
     if experiment_id:
+        _owned_experiment(db, experiment_id)
         query = query.filter(Trace.experiment_id == experiment_id)
     if execution_id:
         query = query.filter(Trace.execution_id == execution_id)
@@ -372,6 +409,7 @@ def get_trace(trace_id: str, db: Session = Depends(get_db)) -> dict:
     trace = db.get(Trace, trace_id)
     if trace is None:
         raise HTTPException(status_code=404, detail="Trace not found")
+    _owned_experiment(db, trace.experiment_id)
     spans = db.query(Span).filter(Span.trace_id == trace_id).order_by(Span.started_at).all()
     invocations = []
     assertions = []
@@ -481,12 +519,14 @@ def get_trace(trace_id: str, db: Session = Depends(get_db)) -> dict:
 
 @router.get("/api/failures")
 def failures(db: Session = Depends(get_db)) -> dict:
-    return failure_analysis(db)
+    project = _project(db)
+    return failure_analysis(db, project.id)
 
 
 @router.get("/api/benchmarks")
 def benchmarks(db: Session = Depends(get_db)) -> dict:
-    return benchmark_comparison(db)
+    project = _project(db)
+    return benchmark_comparison(db, project.id)
 
 
 @router.get("/api/regressions")
@@ -496,13 +536,16 @@ def regressions(
     db: Session = Depends(get_db),
 ) -> dict:
     if baseline_id and candidate_id:
+        _owned_experiment(db, baseline_id)
+        _owned_experiment(db, candidate_id)
         try:
             report = compare_experiments(db, baseline_id, candidate_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Experiment not found") from exc
         report["available"] = True
         return report
-    return latest_regression_report(db)
+    project = _project(db)
+    return latest_regression_report(db, project.id)
 
 
 @router.get("/api/settings")
@@ -523,14 +566,55 @@ def get_lab_settings(db: Session = Depends(get_db)) -> dict:
 
 @router.put("/api/settings/{key}")
 def update_setting(key: str, payload: SettingUpdate, db: Session = Depends(get_db)) -> dict:
+    if key == "allow_external_send" and payload.value.get("enabled"):
+        if not str(payload.value.get("approved_by") or "").strip():
+            raise HTTPException(status_code=400, detail="External email requires human approval via approved_by")
     row = db.query(LabSetting).filter(LabSetting.key == key).one_or_none()
     if row is None:
         row = LabSetting(key=key, value=payload.value)
         db.add(row)
     else:
         row.value = payload.value
+    db.add(
+        AuditLog(
+            experiment_id=None,
+            actor="operator",
+            action=f"setting:{key}",
+            resource="lab_settings",
+            allowed=True,
+            details=payload.value,
+        )
+    )
     db.commit()
     return {"key": key, "value": row.value}
+
+
+@router.get("/api/audit-logs")
+def list_audit_logs(db: Session = Depends(get_db)) -> dict:
+    project = _project(db)
+    experiment_ids = [row.id for row in db.query(Experiment.id).filter(Experiment.project_id == project.id)]
+    rows = (
+        db.query(AuditLog)
+        .filter((AuditLog.experiment_id.is_(None)) | (AuditLog.experiment_id.in_(experiment_ids or ["_none_"])))
+        .order_by(AuditLog.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    return {
+        "audit_logs": [
+            {
+                "id": row.id,
+                "experiment_id": row.experiment_id,
+                "actor": row.actor,
+                "action": row.action,
+                "resource": row.resource,
+                "allowed": row.allowed,
+                "details": row.details,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ]
+    }
 
 
 @router.post("/api/integrations/agentmail/probe")
