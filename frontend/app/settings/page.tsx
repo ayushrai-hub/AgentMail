@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 export default function SettingsPage() {
   const [data, setData] = useState<any>(null);
   const [probe, setProbe] = useState<any>(null);
+  const [nvidiaProbe, setNvidiaProbe] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [approver, setApprover] = useState("");
@@ -53,6 +54,16 @@ export default function SettingsPage() {
     }
   }
 
+  async function runNvidiaProbe() {
+    setError(null);
+    try {
+      const result = await api("/api/integrations/nvidia/probe", { method: "POST" });
+      setNvidiaProbe(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <div>
       <h1 className="text-2xl font-semibold">Settings</h1>
@@ -93,12 +104,22 @@ export default function SettingsPage() {
       <pre className="mt-4 overflow-auto border border-line bg-panel p-4 font-mono text-xs">
         {JSON.stringify(data, null, 2)}
       </pre>
-      <button className="mt-4 bg-accent px-3 py-2 text-sm font-medium text-ink" onClick={runProbe}>
-        Probe AgentMail MCP
-      </button>
+      <div className="mt-4 flex flex-wrap gap-3">
+        <button className="bg-accent px-3 py-2 text-sm font-medium text-ink" onClick={runProbe}>
+          Probe AgentMail MCP
+        </button>
+        <button className="bg-accent px-3 py-2 text-sm font-medium text-ink" onClick={runNvidiaProbe}>
+          Probe NVIDIA NIM
+        </button>
+      </div>
       {probe && (
         <pre className="mt-4 overflow-auto border border-line bg-panel p-4 font-mono text-xs">
           {JSON.stringify(probe, null, 2)}
+        </pre>
+      )}
+      {nvidiaProbe && (
+        <pre className="mt-4 overflow-auto border border-line bg-panel p-4 font-mono text-xs">
+          {JSON.stringify(nvidiaProbe, null, 2)}
         </pre>
       )}
     </div>

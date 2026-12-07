@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     anthropic_base_url: str = "https://api.anthropic.com"
     anthropic_model: str = "claude-sonnet-4-5"
 
+    nvidia_api_key: str = ""
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str = ""
+
     judge_provider: str = "openai"
     judge_model: str = "gpt-4.1-mini"
     enable_llm_judge: bool = False
@@ -54,3 +58,18 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def normalize_database_url(url: str) -> str:
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
+def parse_cors_origins(raw: str) -> list[str]:
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    if "http://localhost:3000" not in origins:
+        origins.append("http://localhost:3000")
+    return origins

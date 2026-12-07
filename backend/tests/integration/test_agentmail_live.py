@@ -59,6 +59,8 @@ async def test_inbox_to_inbox_send_receive_reply():
                 "text": "Integration test message for reliability lab.",
             },
         )
+        if not sent["success"] and "Daily send limit exceeded" in (sent.get("error_message") or ""):
+            pytest.skip(sent.get("error_message") or "AgentMail daily send limit exceeded")
         assert sent["success"], sent
         messages = []
         listed = None

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.agentmail.service import probe_rest_auth
 from app.api.metrics import benchmark_comparison, failure_analysis, overview_metrics
 from app.evaluation.regression import compare_experiments, latest_regression_report
+from app.runtime.providers import probe_nvidia
 from app.api.schemas import AgentConfigurationCreate, DatasetImport, ExperimentCreate, SettingUpdate
 from app.redaction import redact
 from app.scenarios.io import ScenarioDatasetError, detect_duplicates, export_dataset, import_dataset
@@ -60,6 +61,8 @@ def health(db: Session = Depends(get_db)) -> dict:
         "agentmail_api_key_configured": bool(settings.agentmail_api_key),
         "openai_api_key_configured": bool(settings.openai_api_key),
         "anthropic_api_key_configured": bool(settings.anthropic_api_key),
+        "nvidia_api_key_configured": bool(settings.nvidia_api_key),
+        "nvidia_model_configured": bool(settings.nvidia_model),
     }
 
 
@@ -631,3 +634,8 @@ async def probe_agentmail() -> dict:
     finally:
         await client.close()
     return {"rest": rest, "mcp": mcp_result}
+
+
+@router.post("/api/integrations/nvidia/probe")
+async def probe_nvidia_provider() -> dict:
+    return await probe_nvidia()

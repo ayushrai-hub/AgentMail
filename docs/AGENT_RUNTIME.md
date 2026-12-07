@@ -6,7 +6,7 @@ The runtime is `backend/app/runtime/`. The worker executes it after MCP connect,
 
 ## Checklist
 
-- [x] Model provider abstraction works — `ModelProvider` with OpenAI-compatible and Anthropic implementations, plus a scripted test provider
+- [x] Model provider abstraction works — `ModelProvider` with OpenAI-compatible, Anthropic, and NVIDIA NIM implementations, plus a scripted test provider
 - [x] Agent configuration can be created — `POST /api/agent-configurations`; live config `runtime-checklist` was created
 - [x] Agent connects to AgentMail MCP — worker experiment `runtime-live-mcp-check` persisted an `mcp_connect` span with status `ok`
 - [x] Agent discovers available tools — live MCP `tools/list` returned 54 tools, including `list_messages`, `get_thread`, `reply_to_message`, and `send_message`

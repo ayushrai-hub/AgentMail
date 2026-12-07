@@ -42,6 +42,7 @@ export default function ConfigurationsPage() {
           <select className="border border-line bg-ink px-3 py-2 text-sm" value={provider} onChange={(e) => setProvider(e.target.value)}>
             <option value="openai">openai</option>
             <option value="anthropic">anthropic</option>
+            <option value="nvidia">nvidia</option>
           </select>
           <input className="border border-line bg-ink px-3 py-2 text-sm" value={model} onChange={(e) => setModel(e.target.value)} />
         </div>

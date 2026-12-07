@@ -15,6 +15,8 @@ The backend loads `.env` and `../.env` through Pydantic Settings. Process enviro
 | `AGENTMAIL_API_KEY` | Yes for worker MCP/REST | AgentMail auth. MCP uses `x-api-key`. REST uses `Authorization: Bearer`. |
 | `OPENAI_API_KEY` | Yes if provider is `openai` | OpenAI-compatible model calls |
 | `ANTHROPIC_API_KEY` | Yes if provider is `anthropic` | Anthropic model calls |
+| `NVIDIA_API_KEY` | Yes if provider is `nvidia` | NVIDIA NIM auth. Read only from the environment. |
+| `NVIDIA_MODEL` | Yes if provider is `nvidia` | NIM model id used by the probe and as the default when a config omits a model |
 | `DATABASE_URL` | Yes | SQLAlchemy URL, default `postgresql+psycopg://localhost:5432/agentmail_lab` |
 
 ## AgentMail
@@ -33,6 +35,8 @@ The backend loads `.env` and `../.env` through Pydantic Settings. Process enviro
 | `OPENAI_MODEL_ALT` | `gpt-4.1` | Seeded alternative configuration model |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic base URL |
 | `ANTHROPIC_MODEL` | `claude-sonnet-4-5` | Default Anthropic model name |
+| `NVIDIA_BASE_URL` | `https://integrate.api.nvidia.com/v1` | NVIDIA NIM OpenAI-compatible base URL |
+| `NVIDIA_MODEL` | empty | Configurable NIM model id. Do not hardcode a model in application code. |
 
 ## Judge
 
@@ -72,10 +76,11 @@ Traces used by the dashboard are persisted in PostgreSQL. OpenTelemetry spans ar
 
 | Variable | File | Default | Purpose |
 | --- | --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `frontend/.env.local` | `http://localhost:8010` | Browser API base URL |
-| `NEXT_PUBLIC_LAB_API_TOKEN` | `frontend/.env.local` | empty | Lab access token sent to the API. This is not an AgentMail or model provider secret. |
+| `NEXT_PUBLIC_API_URL` | `frontend/.env.local` | `http://localhost:8010` | Server-side proxy target for dashboard API calls |
+| `LAB_API_URL` | `frontend/.env.local` | `NEXT_PUBLIC_API_URL` or `http://127.0.0.1:8010` | Optional server-only FastAPI base URL used by the dashboard proxy |
+| `LAB_API_TOKEN` | `frontend/.env.local` | empty | Server-only copy of the lab API token. The Next.js `/api/*` proxy adds `Authorization: Bearer`. Never put this value in a `NEXT_PUBLIC_` variable. |
 
-If the variable is missing, `frontend/lib/api.ts` falls back to `http://localhost:8000`. Local setup should keep `8010` because port `8000` is not this lab's API.
+The browser calls same-origin `/api/...`. `frontend/lib/api.ts` does not send `LAB_API_TOKEN`. The proxy reads the token on the Next.js server and forwards it to FastAPI.
 
 ## Additional settings supported by `backend/app/config.py`
 
@@ -97,10 +102,19 @@ Create `frontend/.env.local`:
 
 ```bash
 NEXT_PUBLIC_API_URL=http://localhost:8010
+LAB_API_TOKEN=
 ```
 
-The dashboard reads this at build/dev time.
+Set `LAB_API_TOKEN` to the same value as the API process when lab auth is enabled. Keep it server-only. Restart the dashboard after changing this file.
 
 ## Health check
 
-`GET /health` reports whether AgentMail, OpenAI, and Anthropic keys are configured. It does not print key values.
+`GET /health` reports whether AgentMail, OpenAI, Anthropic, and NVIDIA keys are configured. It also reports whether `NVIDIA_MODEL` is set. It does not print key values.
+
+NVIDIA NIM setup:
+
+1. Create a key at [NVIDIA API](https://build.nvidia.com/).
+2. Put `NVIDIA_API_KEY` and a catalog `NVIDIA_MODEL` in `.env`. Leave `NVIDIA_BASE_URL` at `https://integrate.api.nvidia.com/v1` unless you run a private NIM.
+3. Restart the API and worker so they reload `.env`.
+4. Create an agent configuration with provider `nvidia` and the same model id.
+5. Call `POST /api/integrations/nvidia/probe` to verify connectivity and a short model response. The probe returns `ok: false` when the key or model is missing. It never returns the API key.

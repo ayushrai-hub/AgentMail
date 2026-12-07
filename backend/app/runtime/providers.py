@@ -6,9 +6,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from anthropic import AsyncAnthropic
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI, AuthenticationError, RateLimitError
 
 from app.config import get_settings
+from app.redaction import redact_text
 
 
 class ModelProviderError(RuntimeError):
@@ -124,31 +125,7 @@ class OpenAICompatibleProvider(ModelProvider):
             )
         except Exception as exc:  # provider errors must surface, not be swallowed
             raise ModelProviderError(f"OpenAI-compatible completion failed: {exc}") from exc
-        latency_ms = int((time.perf_counter() - started) * 1000)
-        choice = response.choices[0]
-        tool_calls = []
-        for call in choice.message.tool_calls or []:
-            args = call.function.arguments or "{}"
-            try:
-                parsed = json.loads(args)
-            except json.JSONDecodeError:
-                parsed = {"_raw": args}
-            tool_calls.append(ToolCall(id=call.id, name=call.function.name, arguments=parsed))
-        usage = None
-        if response.usage is not None:
-            usage = {
-                "prompt_tokens": response.usage.prompt_tokens,
-                "completion_tokens": response.usage.completion_tokens,
-                "total_tokens": response.usage.total_tokens,
-            }
-        return ModelResponse(
-            content=choice.message.content,
-            tool_calls=tool_calls,
-            token_usage=usage,
-            latency_ms=latency_ms,
-            raw=response.model_dump(),
-            cost_usd=estimate_cost_usd(self.model, usage),
-        )
+        return parse_openai_compatible_response(response, started=started, model=self.model)
 
 
 class AnthropicProvider(ModelProvider):
@@ -216,6 +193,49 @@ class AnthropicProvider(ModelProvider):
         )
 
 
+class NvidiaNimProvider(OpenAICompatibleProvider):
+    """NVIDIA NIM via the OpenAI-compatible chat completions API."""
+
+    name = "nvidia"
+
+    def __init__(self, model: str, api_key: str | None = None, base_url: str | None = None) -> None:
+        settings = get_settings()
+        resolved_model = model or settings.nvidia_model
+        if not resolved_model:
+            raise ModelProviderError("NVIDIA_MODEL is not set")
+        api_key = api_key if api_key is not None else settings.nvidia_api_key
+        if not api_key:
+            raise ModelProviderError("NVIDIA_API_KEY is not set")
+        super().__init__(
+            model=resolved_model,
+            api_key=api_key,
+            base_url=base_url or settings.nvidia_base_url,
+        )
+
+    async def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        *,
+        temperature: float,
+        max_tokens: int,
+    ) -> ModelResponse:
+        import time
+
+        started = time.perf_counter()
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                tools=tools or None,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        except Exception as exc:
+            raise classify_nvidia_error(exc) from exc
+        return parse_openai_compatible_response(response, started=started, model=self.model)
+
+
 class ScriptedProvider(ModelProvider):
     """Deterministic provider used only by unit tests."""
 
@@ -256,9 +276,88 @@ def estimate_cost_usd(model: str, usage: dict[str, Any] | None) -> float | None:
     return round(prompt * rates[0] + completion * rates[1], 8)
 
 
+def parse_openai_compatible_response(response: Any, *, started: float, model: str) -> ModelResponse:
+    import time
+
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    choice = response.choices[0]
+    tool_calls = []
+    for call in choice.message.tool_calls or []:
+        args = call.function.arguments or "{}"
+        try:
+            parsed = json.loads(args)
+        except json.JSONDecodeError:
+            parsed = {"_raw": args}
+        tool_calls.append(ToolCall(id=call.id, name=call.function.name, arguments=parsed))
+    usage = None
+    if response.usage is not None:
+        usage = {
+            "prompt_tokens": response.usage.prompt_tokens,
+            "completion_tokens": response.usage.completion_tokens,
+            "total_tokens": response.usage.total_tokens,
+        }
+    return ModelResponse(
+        content=choice.message.content,
+        tool_calls=tool_calls,
+        token_usage=usage,
+        latency_ms=latency_ms,
+        raw=response.model_dump(),
+        cost_usd=estimate_cost_usd(model, usage),
+    )
+
+
+def classify_nvidia_error(exc: Exception) -> ModelProviderError:
+    status = getattr(exc, "status_code", None)
+    detail = redact_text(str(exc))
+    if isinstance(exc, (AuthenticationError,)) or status in {401, 403}:
+        return ModelProviderError("NVIDIA NIM authentication failed: invalid credentials")
+    if isinstance(exc, RateLimitError) or status == 429:
+        return ModelProviderError("NVIDIA NIM rate limited")
+    if isinstance(exc, APIConnectionError):
+        return ModelProviderError(f"NVIDIA NIM connection failed: {detail}")
+    if isinstance(exc, APIStatusError) or status is not None:
+        return ModelProviderError(f"NVIDIA NIM provider failure (HTTP {status}): {detail}")
+    return ModelProviderError(f"NVIDIA NIM completion failed: {detail}")
+
+
+async def probe_nvidia() -> dict[str, Any]:
+    settings = get_settings()
+    if not settings.nvidia_api_key:
+        return {"ok": False, "configured": False, "reason": "NVIDIA_API_KEY is not set"}
+    if not settings.nvidia_model:
+        return {"ok": False, "configured": True, "reason": "NVIDIA_MODEL is not set"}
+    try:
+        provider = NvidiaNimProvider(model=settings.nvidia_model)
+        response = await provider.complete(
+            [{"role": "user", "content": "Reply with the single word pong."}],
+            [],
+            temperature=0,
+            max_tokens=8,
+        )
+    except ModelProviderError as exc:
+        return {
+            "ok": False,
+            "configured": True,
+            "model": settings.nvidia_model,
+            "reason": str(exc),
+        }
+    content = (response.content or "").strip()
+    return {
+        "ok": bool(content),
+        "configured": True,
+        "model": provider.model,
+        "base_url": provider.base_url,
+        "latency_ms": response.latency_ms,
+        "content": content[:200],
+        "token_usage": response.token_usage,
+    }
+
+
 def build_provider(provider: str, model: str) -> ModelProvider:
     if provider in {"openai", "openai_compatible"}:
         return OpenAICompatibleProvider(model=model)
     if provider == "anthropic":
         return AnthropicProvider(model=model)
+    if provider in {"nvidia", "nvidia_nim"}:
+        return NvidiaNimProvider(model=model)
     raise ModelProviderError(f"Unknown model provider: {provider}")

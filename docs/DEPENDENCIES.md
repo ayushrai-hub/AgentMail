@@ -38,7 +38,7 @@ Not added:
 | `next`, `react`, `react-dom` | App Router dashboard | Keep |
 | `recharts` | Failure analysis chart | Keep |
 | `typescript`, `@types/*` | Typecheck | Keep |
-| `tailwindcss`, `postcss`, `autoprefixer` | Styling | Keep |
+| `tailwindcss`, `postcss`, `autoprefixer` | Styling | Keep. Direct `postcss` is `^8.5.23`, with an npm override so Next 15.5.29 uses the same patched PostCSS instead of the nested `8.4.31` advisory. Next was not upgraded to 16. |
 
 Not added:
 

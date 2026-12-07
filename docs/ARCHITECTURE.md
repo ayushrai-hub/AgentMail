@@ -99,7 +99,9 @@ The dashboard is a Next.js 15 App Router app. Pages are client components that f
 | `/traces/[id]` | Trace detail | `GET /api/traces/{id}` |
 | `/failures` | Failure analysis | `GET /api/failures` |
 | `/benchmarks` | Benchmark + regressions | `GET /api/benchmarks`, `GET /api/regressions` |
-| `/settings` | Lab settings + MCP probe | `GET/PUT /api/settings`, `POST /api/integrations/agentmail/probe` |
+| `/settings` | Lab settings + MCP/NVIDIA probes | `GET/PUT /api/settings`, `POST /api/integrations/agentmail/probe`, `POST /api/integrations/nvidia/probe` |
+
+Dashboard pages call same-origin `/api/...`. The Next.js route `frontend/app/api/[...path]/route.ts` proxies those requests to FastAPI and attaches `LAB_API_TOKEN` on the server.
 
 Shared UI:
 

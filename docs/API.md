@@ -20,7 +20,9 @@ Checks database connectivity and reports whether secrets are configured. Never r
   "database": "ok",
   "agentmail_api_key_configured": false,
   "openai_api_key_configured": false,
-  "anthropic_api_key_configured": false
+  "anthropic_api_key_configured": false,
+  "nvidia_api_key_configured": false,
+  "nvidia_model_configured": false
 }
 ```
 
@@ -232,6 +234,30 @@ Probes REST auth and hosted MCP `tools/list`. Does not send email.
 When REST auth works: `{ "ok": true, "status_code": ... }`.
 
 When MCP works: `{ "ok": true, "tool_count", "tools", "server" }` where `tools` is the live tool name list.
+
+### `POST /api/integrations/nvidia/probe`
+
+Checks NVIDIA NIM connectivity with a short chat completion against `NVIDIA_MODEL` and `NVIDIA_BASE_URL`. Does not send email. Never returns `NVIDIA_API_KEY`.
+
+Missing key:
+
+```json
+{ "ok": false, "configured": false, "reason": "NVIDIA_API_KEY is not set" }
+```
+
+Missing model:
+
+```json
+{ "ok": false, "configured": true, "reason": "NVIDIA_MODEL is not set" }
+```
+
+Successful probe:
+
+```json
+{ "ok": true, "configured": true, "model": "<NVIDIA_MODEL>", "base_url": "https://integrate.api.nvidia.com/v1", "latency_ms": 0, "content": "pong", "token_usage": {} }
+```
+
+Provider failures return `ok: false` with a classified `reason` for invalid credentials, rate limits, connection errors, or other provider failures.
 
 ## Frontend mapping
 

@@ -17,11 +17,13 @@ SECRET_KEYS = {
 }
 
 AM_KEY_RE = re.compile(r"am_[A-Za-z0-9_\-]+")
+NVIDIA_KEY_RE = re.compile(r"nvapi-[A-Za-z0-9_\-]+")
 BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE)
 
 
 def redact_text(value: str) -> str:
     value = BEARER_RE.sub(r"\1[REDACTED]", value)
+    value = NVIDIA_KEY_RE.sub("[REDACTED_API_KEY]", value)
     return AM_KEY_RE.sub("[REDACTED_API_KEY]", value)
 
 

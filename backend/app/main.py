@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import router
-from app.config import get_settings
+from app.config import get_settings, parse_cors_origins
 from app.db.session import Base, SessionLocal, engine
 from app.logging import configure_logging
 from app.models import *  # noqa: F401,F403
@@ -30,7 +30,7 @@ settings = get_settings()
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_origin, "http://localhost:3000"],
+    allow_origins=parse_cors_origins(settings.frontend_origin),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

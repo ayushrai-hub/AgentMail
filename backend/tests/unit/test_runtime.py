@@ -65,11 +65,18 @@ LIVE_TOOLS = [
 ]
 
 
-def test_provider_abstraction_requires_keys_and_unknown_provider():
-    with pytest.raises(ModelProviderError, match="OPENAI_API_KEY"):
-        build_provider("openai", "gpt-4.1-mini")
-    with pytest.raises(ModelProviderError, match="Unknown model provider"):
-        build_provider("not-a-provider", "x")
+def test_provider_abstraction_requires_keys_and_unknown_provider(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ModelProviderError, match="OPENAI_API_KEY"):
+            build_provider("openai", "gpt-4.1-mini")
+        with pytest.raises(ModelProviderError, match="Unknown model provider"):
+            build_provider("not-a-provider", "x")
+    finally:
+        get_settings.cache_clear()
 
 
 def test_cost_is_estimated_only_when_tokens_are_available():

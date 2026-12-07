@@ -71,3 +71,6 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - Dashboard pages expose loading, empty, and error states from persisted API data
 - Inbox mappings are unique per scenario so free-plan inbox reuse can persist across a 32-scenario experiment
 - Worker startup requeues stale running jobs after a crash
+- Next 15.5.29 PostCSS advisories are mitigated with a patched PostCSS override; Next 16 was not applied
+- Live AgentMail send tests skip when the free-plan daily send limit returns HTTP 429
+- NVIDIA NIM is an OpenAI-compatible provider selected as `nvidia`; key and model come from `NVIDIA_API_KEY` and `NVIDIA_MODEL`

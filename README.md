@@ -92,10 +92,13 @@ All secrets come from environment variables. Never commit `.env`. Full variable 
 | `AGENTMAIL_MCP_URL` | Hosted MCP endpoint, default `https://mcp.agentmail.to/mcp` |
 | `OPENAI_API_KEY` / `OPENAI_BASE_URL` | Primary model provider |
 | `ANTHROPIC_API_KEY` | Alternative model provider |
+| `NVIDIA_API_KEY` / `NVIDIA_BASE_URL` / `NVIDIA_MODEL` | NVIDIA NIM OpenAI-compatible provider |
 | `DATABASE_URL` | PostgreSQL SQLAlchemy URL |
 | `LAB_DRY_RUN` | Record outbound actions without sending |
 | `LAB_ALLOW_EXTERNAL_SEND` | Must remain false for automated evaluations |
-| `NEXT_PUBLIC_API_URL` | Dashboard API base URL, default `http://localhost:8010` |
+| `LAB_API_TOKEN` | Optional lab API bearer token. When set, protected routes require `Authorization: Bearer <token>` |
+| `NEXT_PUBLIC_API_URL` | FastAPI base URL used by the dashboard server proxy, default `http://localhost:8010` |
+| `LAB_API_TOKEN` in `frontend/.env.local` | Server-only lab token. The dashboard proxy sends it to FastAPI. Do not expose it as `NEXT_PUBLIC_LAB_API_TOKEN`. |
 
 ## AgentMail constraints
 
