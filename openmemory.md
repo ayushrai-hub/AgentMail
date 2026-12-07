@@ -1,0 +1,65 @@
+# OpenMemory Guide
+
+Living index for AgentMail Agent Reliability Lab.
+
+## Overview
+
+Evaluation and observability platform for autonomous email agents on AgentMail. Developers run versioned scenarios, persist MCP tool traces, score deterministic reliability assertions, and inspect failures in a Next.js dashboard.
+
+## Architecture
+
+- FastAPI API on port 8010
+- Background worker with PostgreSQL `FOR UPDATE SKIP LOCKED`
+- PostgreSQL database `agentmail_lab`
+- Next.js dashboard on port 3000
+- Hosted AgentMail MCP at `https://mcp.agentmail.to/mcp`
+- Backend MCP auth uses `x-api-key` from `AGENTMAIL_API_KEY`
+- Cursor AgentMail plugin can authenticate with OAuth for live operator checks
+
+## User Defined Namespaces
+
+- [Leave blank - user populates]
+
+## Components
+
+- MCP client: `backend/app/mcp/client.py`
+- AgentMail integration: `backend/app/agentmail/service.py`
+- Safety gateway: `backend/app/safety/gateway.py`
+- Agent runtime: `backend/app/runtime/`
+- Evaluation engine: `backend/app/evaluation/`
+- Scenario import/export/validation: `backend/app/scenarios/io.py`
+- Regression detection: `backend/app/evaluation/regression.py`
+- Trace recorder + OpenTelemetry wrapper: `backend/app/observability/`
+- Worker: `backend/app/worker/`
+- Dashboard: `frontend/app/`
+
+## Documentation
+
+- Architecture: `docs/ARCHITECTURE.md`
+- API contracts: `docs/API.md`
+- Schema/migrations: `docs/SCHEMA.md`
+- Worker: `docs/WORKER.md`
+- Environment: `docs/ENVIRONMENT.md`
+- Dependencies: `docs/DEPENDENCIES.md`
+- AgentMail integration: `docs/AGENTMAIL_INTEGRATION.md`
+- Agent runtime: `docs/AGENT_RUNTIME.md`
+
+## Patterns
+
+- Live MCP `tools/list` is runtime source of truth; `backend/contracts/mcp-manifest.json` is a pinned snapshot
+- Automated experiments send only between owned inboxes
+- Recipient inbox `threadId` is the evaluation thread, not the sender inbox `threadId`
+- Infrastructure failures are persisted with inspectable traces
+- LLM judge is optional and never the sole source of truth
+- Dashboard metrics come only from persisted records
+- MCP `initialize`/`tools/list` are not sufficient proof of auth; `list_inboxes` is the credential probe
+- Invalid REST bearer tokens currently return HTTP 403 rather than 401
+- Lab inbound handling is polling; webhooks are not implemented
+- Agent execution timeout uses `agent_configurations.timeout_seconds`
+- Runtime retries transient tool failures and never retries safety blocks
+- Empty process env values can mask `.env`; load with override when starting API/worker
+- Live LLM agent runs still require a model API key
+- Dataset version `1.0.1` is the current seeded reliability dataset
+- LLM judge runs only for semantic response-quality scenarios when enabled
+- Tool arguments and responses are persisted after redaction
+- Trace list filters by experiment, execution, status, and name

@@ -1,0 +1,26 @@
+# OpenMemory - IDE/Assistant specific rules
+.cursor/rules/openmemory.mdc
+
+.venv/
+.venv-1/
+.run/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+.env.local
+backend/.env
+frontend/.env.local
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/tsconfig.tsbuildinfo
+*.log
+.DS_Store
+backend/data/*.db
+.coverage
+htmlcov/
+dist/
+*.egg-info/
