@@ -101,7 +101,7 @@ The dashboard is a Next.js 15 App Router app. Pages are client components that f
 | `/benchmarks` | Benchmark + regressions | `GET /api/benchmarks`, `GET /api/regressions` |
 | `/settings` | Lab settings + MCP/NVIDIA probes | `GET/PUT /api/settings`, `POST /api/integrations/agentmail/probe`, `POST /api/integrations/nvidia/probe` |
 
-Dashboard pages call same-origin `/api/...`. The Next.js route `frontend/app/api/[...path]/route.ts` proxies those requests to FastAPI and attaches `LAB_API_TOKEN` on the server.
+Dashboard pages call same-origin `/api/...`. The Next.js routes `frontend/app/api/route.ts` and `frontend/app/api/[...path]/route.ts` proxy those requests to FastAPI and attach server-only `LAB_API_TOKEN`. Vercel Services keep the backend private: public `/api` traffic stays on the frontend, and the frontend calls FastAPI through the `BACKEND_INTERNAL_URL` binding. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Shared UI:
 

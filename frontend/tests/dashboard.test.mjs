@@ -55,6 +55,8 @@ test("browser API client never reads a public lab token", () => {
   assert.equal(source.includes("NEXT_PUBLIC_LAB_API_TOKEN"), false);
   assert.equal(source.includes("Authorization"), false);
   assert.equal(source.includes("NEXT_PUBLIC_API_URL"), false);
+  assert.equal(source.includes("localhost:8010"), false);
+  assert.equal(source.includes("127.0.0.1"), false);
   assert.match(source, /fetch\(path/);
 });
 
@@ -63,6 +65,22 @@ test("dashboard proxy loads overview without a browser lab token", async () => {
   assert.equal(response.status, 200);
   const data = await response.json();
   assert.equal(typeof data.total_experiments, "number");
+});
+
+test("public health is served by the frontend proxy", async () => {
+  const response = await fetch(`${BASE}/health`);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(typeof data, "object");
+});
+
+test("docs and OpenAPI stay off the public frontend", async () => {
+  for (const path of ["/docs", "/openapi.json", "/redoc"]) {
+    const response = await fetch(`${BASE}${path}`);
+    assert.notEqual(response.status, 200, path);
+    const text = await response.text();
+    assert.equal(text.includes("swagger"), false, path);
+  }
 });
 
 test("dashboard HTML does not include the lab token", async () => {

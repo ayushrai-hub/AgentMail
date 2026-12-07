@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test tests/dashboard.test.mjs"
+    "test": "node --experimental-strip-types --test tests/labProxy.test.ts tests/dashboard.test.mjs"
   },
   "dependencies": {
     "next": "^15.1.0",

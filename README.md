@@ -12,6 +12,7 @@ An agent that can call an email API is not the same as an agent that completed t
 
 See:
 
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Vercel Services, hosted PostgreSQL, and worker hosting
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — frontend, backend, MCP, and data flow
 - [docs/API.md](docs/API.md) — HTTP contracts
 - [docs/SCHEMA.md](docs/SCHEMA.md) — database schema and migration review
@@ -146,11 +147,7 @@ Live AgentMail tests run only when `AGENTMAIL_API_KEY` is set. They use inbox-to
 
 ## Deployment notes
 
-- Frontend: Vercel
-- Backend API: any Python host that can run FastAPI
-- Worker: a separate long-running process, not a serverless request handler
-- Database: PostgreSQL / Supabase
-- Apply Alembic migrations before serving traffic
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Vercel Services can host the Next.js dashboard and FastAPI API in one project. Public `/api` traffic stays on the Next.js proxy so `LAB_API_TOKEN` remains server-only. The backend is reached through a private service binding. The worker stays a separate long-running process. Point `DATABASE_URL` at hosted PostgreSQL, not the local Mac database. Apply Alembic migrations before serving traffic.
 
 ## Current environment limitations
 

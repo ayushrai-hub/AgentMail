@@ -83,3 +83,7 @@ If MCP authentication, AgentMail, or the model provider fails:
 - Restart the worker after code changes. It does not auto-reload.
 - Missing `AGENTMAIL_API_KEY` causes a persisted infrastructure failure, not a silent skip.
 - The API process also backfills missing execution traces on startup for older failed runs.
+
+## Deployment
+
+Do not run `python -m app.worker.loop` as a Vercel Function. The loop never returns. Host it as a persistent process. [DEPLOYMENT.md](DEPLOYMENT.md) describes the container and VM options, including the `backend/Dockerfile` command override `python -m app.worker.loop`.

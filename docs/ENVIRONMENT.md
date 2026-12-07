@@ -17,7 +17,7 @@ The backend loads `.env` and `../.env` through Pydantic Settings. Process enviro
 | `ANTHROPIC_API_KEY` | Yes if provider is `anthropic` | Anthropic model calls |
 | `NVIDIA_API_KEY` | Yes if provider is `nvidia` | NVIDIA NIM auth. Read only from the environment. |
 | `NVIDIA_MODEL` | Yes if provider is `nvidia` | NIM model id used by the probe and as the default when a config omits a model |
-| `DATABASE_URL` | Yes | SQLAlchemy URL, default `postgresql+psycopg://localhost:5432/agentmail_lab` |
+| `DATABASE_URL` | Yes | SQLAlchemy URL. Local default is `postgresql+psycopg://localhost:5432/agentmail_lab`. Hosted deployments must use the provider URL; see [DEPLOYMENT.md](DEPLOYMENT.md). |
 
 ## AgentMail
 
@@ -80,7 +80,7 @@ Traces used by the dashboard are persisted in PostgreSQL. OpenTelemetry spans ar
 | `LAB_API_URL` | `frontend/.env.local` | `NEXT_PUBLIC_API_URL` or `http://127.0.0.1:8010` | Optional server-only FastAPI base URL used by the dashboard proxy |
 | `LAB_API_TOKEN` | `frontend/.env.local` | empty | Server-only copy of the lab API token. The Next.js `/api/*` proxy adds `Authorization: Bearer`. Never put this value in a `NEXT_PUBLIC_` variable. |
 
-The browser calls same-origin `/api/...`. `frontend/lib/api.ts` does not send `LAB_API_TOKEN`. The proxy reads the token on the Next.js server and forwards it to FastAPI.
+The browser calls same-origin `/api/...`. `frontend/lib/api.ts` does not send `LAB_API_TOKEN`. The proxy reads the token on the Next.js server and forwards it to FastAPI. On Vercel, set `LAB_API_TOKEN` on both the frontend and backend services. `BACKEND_INTERNAL_URL` is injected by the private service binding and should not be set manually.
 
 ## Additional settings supported by `backend/app/config.py`
 

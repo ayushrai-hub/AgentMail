@@ -40,6 +40,7 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - Schema/migrations: `docs/SCHEMA.md`
 - Worker: `docs/WORKER.md`
 - Environment: `docs/ENVIRONMENT.md`
+- Deployment: `docs/DEPLOYMENT.md`
 - Dependencies: `docs/DEPENDENCIES.md`
 - AgentMail integration: `docs/AGENTMAIL_INTEGRATION.md`
 - Agent runtime: `docs/AGENT_RUNTIME.md`
@@ -65,6 +66,8 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - Trace list filters by experiment, execution, status, and name
 - API lists and metrics are scoped to the default project
 - LAB_API_TOKEN, when set, protects API routes except health
+- Dashboard browser calls same-origin `/api/*`; Next.js proxies to FastAPI and attaches `LAB_API_TOKEN` on the server. Do not put the lab token in `NEXT_PUBLIC_` variables. On Vercel the backend has no public rewrite; the frontend calls it through `BACKEND_INTERNAL_URL`
+- From `backend/`, Pydantic loads `backend/.env` then root `.env`; an empty later value such as `NVIDIA_MODEL=` overrides a set earlier value
 - External send enablement requires approved_by human approval
 - Backup/restore scripts live in scripts/ and docs/BACKUP.md
 - Sensitive email retention policy is documented in docs/RETENTION.md
@@ -74,3 +77,5 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - Next 15.5.29 PostCSS advisories are mitigated with a patched PostCSS override; Next 16 was not applied
 - Live AgentMail send tests skip when the free-plan daily send limit returns HTTP 429
 - NVIDIA NIM is an OpenAI-compatible provider selected as `nvidia`; key and model come from `NVIDIA_API_KEY` and `NVIDIA_MODEL`
+- Vercel Services config lives in root `vercel.json`: frontend Next.js binds privately to FastAPI `app.main:app`; public `/api` and `/health` stay on the frontend proxy; `BACKEND_INTERNAL_URL` is injected by the binding
+- The worker loop is a persistent process and is not a Vercel Function; hosted `DATABASE_URL` must not use the local Mac Postgres default
