@@ -8,14 +8,16 @@ Scope: AgentMail Reliability Lab on Vercel Services + Supabase
 | Role | Deployment | URL | Git commit | Notes |
 | --- | --- | --- | --- | --- |
 | Production | `dpl_379hPdqrfg2D46obU8wao47AY6yx` | https://agentmail-ruby.vercel.app | `aefa9437d6fb8c6cc9cc0287202ca1b0381adae9` (`main`) | Pre–pooler hardening; backend cold-start crash |
-| Preview (fix branch) | `dpl_os6ovqybsi8BnQJpkG3QQ4thDLq1` | https://agentmail-g1d69bygr-the-dream-protocol.vercel.app | `e9cbdfb760f4a0f0a9655c71ec55a0803c255a7b` (`fix/post-deploy-supabase-runtime`) | Lifespan survives DB failure; DB host still malformed until next Preview |
-| Follow-up branch tip | (pending after this report commit) | Preview after push | includes `@@` host sanitization + `/health` 503 | Do **not** promote to Production automatically |
+| Preview (pre-sanitize) | `dpl_os6ovqybsi8BnQJpkG3QQ4thDLq1` | https://agentmail-g1d69bygr-the-dream-protocol.vercel.app | `e9cbdfb760f4a0f0a9655c71ec55a0803c255a7b` | Lifespan alive; DNS fail on host `@@aws-0-…` |
+| Preview (current) | `dpl_2MceLsGUVTMvpH3ZtKYWTHojKNEq` | https://agentmail-7ikgf9liy-the-dream-protocol.vercel.app | `d709f1b` (`fix/post-deploy-supabase-runtime`) | Host sanitizer + `/health` 503; DB auth still fails |
 
 Probes used `vercel curl` because Preview has Vercel Deployment Protection (direct HTTP → 401).
 
 ## Summary
 
-Frontend HTML shell renders on Production and Preview. Service binding routes `/health` and `/api/*` from the Next.js frontend to the private FastAPI backend. On Preview, the backend process **stays up** (lifespan catch + no `create_all` on serverless), non-DB routes respond, but every DB-backed request fails because `DATABASE_URL` resolves to host `@@aws-0-ap-northeast-1.pooler.supabase.com` (extra `@` characters in the connection string netloc).
+Frontend HTML shell renders on Production and Preview. Service binding routes `/health` and `/api/*` from the Next.js frontend to the private FastAPI backend. On Preview `d709f1b`, the backend process **stays up**, `/health` returns structured JSON, and the `@@` host paste bug is repaired in code—Postgres now reaches pooler IPs on port **6543**, then fails with `password authentication failed for user "postgres"`.
+
+That username is wrong for Supabase Transaction Pooler (expected `postgres.<project_ref>`, e.g. `postgres.gnkpuwfqtyhoctszhsjs`). Fix the Vercel `DATABASE_URL` credentials/user; do not weaken auth in app code.
 
 `NVIDIA_API_KEY` is **not** present in Vercel project env (only `NVIDIA_MODEL` / `NVIDIA_BASE_URL`). Worker is not deployed. Live in-process MCP is unproven; operator AgentMail MCP `list_inboxes` works.
 
@@ -24,8 +26,8 @@ Frontend HTML shell renders on Production and Preview. Service binding routes `/
 | # | Check | Result | Evidence |
 | --- | --- | --- | --- |
 | 1 | Frontend loads and dashboard pages render | **PASS** | Preview + Prod: `vercel curl` for `/ /experiments /scenarios /configurations /traces /failures /benchmarks /settings` → HTML 200, `len≈8–10k`, `<!DOCTYPE html>` |
-| 2 | `/health` returns 200 and confirms Supabase | **FAIL** | Preview: body `Internal Server Error` (21 bytes). Logs: `psycopg.OperationalError: failed to resolve host '@@aws-0-ap-northeast-1.pooler.supabase.com'`. Prod: `FUNCTION_INVOCATION_FAILED` on older commit |
-| 3 | `/api/overview` through Next.js proxy | **FAIL** | Preview: `Internal Server Error`. Logs show frontend host → `backend.*.services.vercel-infra.com` GET `/api/overview`, then SQLAlchemy connect fail on malformed host |
+| 2 | `/health` returns 200 and confirms Supabase | **FAIL** (improved signal) | Current Preview: `{"status":"degraded","database":"error",…,"agentmail_api_key_configured":true,"nvidia_model_configured":true,"nvidia_api_key_configured":false}` (not 200). Prior Preview: DNS `@@aws-0-…`. Prod: `FUNCTION_INVOCATION_FAILED` |
+| 3 | `/api/overview` through Next.js proxy | **FAIL** | Current Preview still `Internal Server Error` after proxy→backend. Logs: pooler connect on `:6543` then `password authentication failed for user "postgres"` |
 | 4 | FastAPI protected endpoints reject unauthenticated requests | **PARTIAL** | `LAB_API_TOKEN` is set in Vercel (Preview+Production). Middleware runs (`require_lab_token` in stack traces). Public internet cannot call the private backend without the Next proxy (which attaches the token). Direct 401 without token was **not** observed live; unit test `test_lab_token_is_enforced_when_configured` covers the behavior |
 | 5 | `BACKEND_INTERNAL_URL` binding present and functional | **PASS** (routing) | Preview logs: every `/health` and `/api/*` hit appears on both frontend deployment host and `backend.4151687a….services.vercel-infra.com`. Non-DB route `POST /api/integrations/nvidia/probe` returned JSON through the proxy |
 | 6 | NVIDIA probe real completion | **FAIL** | Preview `POST /api/integrations/nvidia/probe` → `{"ok":false,"configured":false,"reason":"NVIDIA_API_KEY is not set"}`. Vercel env list has `NVIDIA_MODEL` and `NVIDIA_BASE_URL` but **no** `NVIDIA_API_KEY` |
@@ -39,9 +41,8 @@ Frontend HTML shell renders on Production and Preview. Service binding routes `/
 
 ## Root cause (Preview)
 
-Connection string netloc contains extra `@` characters before the pooler hostname. SQLAlchemy/psycopg keep them and attempt DNS for `@@aws-0-ap-northeast-1.pooler.supabase.com` (`[Errno 16] Device or resource busy`).
-
-Likely form that produces this host: `postgresql://USER:PASSWORD@@@aws-0-….pooler.supabase.com:6543/postgres` (three `@` after the password).
+1. **Earlier:** Connection string netloc contained extra `@` before the pooler hostname → DNS for `@@aws-0-ap-northeast-1.pooler.supabase.com`. Code now collapses `@@+` in the netloc.
+2. **Current:** After sanitization, backend connects to Supabase pooler addresses on port 6543 but authenticates as user **`postgres`**, which fails. Transaction Pooler requires username `postgres.<project_ref>` and the matching database password.
 
 ## Fixes on `fix/post-deploy-supabase-runtime`
 
@@ -82,19 +83,19 @@ vercel env ls
 
 ## Remaining blockers
 
-1. **Confirm / repair `DATABASE_URL` in Vercel** so the netloc is `USER:PASSWORD@aws-0-….pooler.supabase.com:6543` (single `@` before host), Transaction Pooler, TLS. Redeploy Preview after the sanitizer commit; prefer fixing the env value even if code self-heals.  
+1. **Fix Vercel `DATABASE_URL`** to Transaction Pooler form: user `postgres.gnkpuwfqtyhoctszhsjs` (not bare `postgres`), correct password, host `aws-0-….pooler.supabase.com:6543`, TLS/`sslmode=require`, single `@` before host. Code can repair extra `@`; it cannot invent the right password/user.  
 2. **Add `NVIDIA_API_KEY`** to Vercel (Preview/Production) if a real NVIDIA completion is required.  
 3. **Worker not deployed.** Experiments stay `queued` until `python -m app.worker.loop` (or equivalent persistent process) runs against the same database.  
 4. **Live MCP execution inside the lab runtime** (initialize → tools/list → safe read via worker/`AgentMailMcpClient`) is unproven; only the operator Cursor plugin path passed.  
-5. **Do not auto-promote to Production.** Production still runs `aefa943` without the pooler/lifespan/`@@` fixes until an intentional promotion.  
-6. **Seed/data bootstrap** has not run against Supabase (all app counts 0) until DB connectivity succeeds.  
+5. **Do not auto-promote to Production.** Production still runs `aefa943` without the pooler/lifespan/`@@`/health fixes until an intentional promotion.  
+6. **Seed/data bootstrap** has not run against Supabase (all app counts 0) until DB auth succeeds.  
 7. **Auth 401** not proven on the live private binding from the public internet (by design); keep `LAB_API_TOKEN` set.  
 8. **Supabase RLS** remains disabled on public tables; fine only while access is limited to the server DB password.  
 9. **OpenMemory MCP** was unavailable this session (`namespaceStatus: error`); project guide updated in-repo only.
 
 ## Pass/fail bottom line
 
-Production: **not verified** (backend crash).  
-Preview: frontend **PASS**; binding **PASS**; backend process alive **PARTIAL**; database connectivity **FAIL** (`@@` host); NVIDIA real completion **FAIL** (missing key); configs/scenarios/experiments/traces **FAIL** / **NOT TESTED**; operator MCP read **PASS**; worker + runtime MCP **NOT TESTED**.  
+Production: **not verified** (backend crash on `aefa943`).  
+Preview `d709f1b`: frontend **PASS**; binding **PASS**; `/health` structured degraded **PARTIAL**; DB connectivity **FAIL** (auth user `postgres` on pooler); NVIDIA real completion **FAIL** (missing key); configs/scenarios/experiments/traces **FAIL** / **NOT TESTED**; operator MCP read **PASS**; worker + runtime MCP **NOT TESTED**.  
 
 Do not treat the deployment as production-ready until Preview `/health` returns 200 with `database: ok`, NVIDIA probe completes with a real model response (if required), and a worker processes at least one dry-run experiment with persisted traces.
