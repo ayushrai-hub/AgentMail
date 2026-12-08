@@ -71,18 +71,20 @@ Set these on the Vercel project. Do not commit `.env` or `frontend/.env.local`. 
 
 The local default is `postgresql+psycopg://localhost:5432/agentmail_lab`. That URL points at the developer Mac and will fail on Vercel.
 
-Use a hosted PostgreSQL database such as Neon, Supabase, or another reachable Postgres 16 instance. Set `DATABASE_URL` to the provider URL. `normalize_database_url()` converts `postgres://` and `postgresql://` to `postgresql+psycopg://`. Keep TLS query parameters from the provider, for example `?sslmode=require`.
+Use hosted PostgreSQL. For Supabase on Vercel, prefer the **Transaction Pooler** URL (`*.pooler.supabase.com:6543`). `normalize_database_url()` converts `postgres://` and `postgresql://` to `postgresql+psycopg://` and adds `sslmode=require` for remote hosts when missing.
+
+Serverless/Transaction Pooler connections use SQLAlchemy `NullPool` and psycopg `prepare_threshold=None`. See [SUPABASE_DEPLOYMENT_CHECK.md](SUPABASE_DEPLOYMENT_CHECK.md).
 
 Apply migrations before serving traffic:
 
 ```bash
 cd backend
-DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require' alembic upgrade head
+DATABASE_URL='postgresql://USER:PASSWORD@HOST:6543/postgres?sslmode=require' alembic upgrade head
 ```
 
 Use the provider connection string. Do not paste it into git, docs, or chat. API startup also calls `Base.metadata.create_all`, but production should still run Alembic.
 
-The worker and the API must share the same `DATABASE_URL`. The worker claims jobs with PostgreSQL `FOR UPDATE SKIP LOCKED`.
+The worker and the API must share the same database. The worker claims jobs with PostgreSQL `FOR UPDATE SKIP LOCKED`. Prefer a Session-mode or direct connection for the long-running worker if Transaction Pooler churn becomes a problem.
 
 ## Worker
 

@@ -1,9 +1,11 @@
 from collections.abc import Generator
+import os
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from app.config import get_settings, normalize_database_url
+from app.config import get_settings, normalize_database_url, uses_transaction_pooler
 
 
 class Base(DeclarativeBase):
@@ -13,7 +15,20 @@ class Base(DeclarativeBase):
 def _engine_kwargs(url: str) -> dict:
     if url.startswith("sqlite"):
         return {"connect_args": {"check_same_thread": False}}
-    return {"pool_pre_ping": True}
+
+    kwargs: dict = {"pool_pre_ping": True}
+    connect_args: dict = {}
+
+    # Supabase Transaction Pooler (and serverless runtimes) should not keep
+    # SQLAlchemy QueuePool connections alive across requests.
+    serverless = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+    if serverless or uses_transaction_pooler(url):
+        kwargs["poolclass"] = NullPool
+        connect_args["prepare_threshold"] = None
+
+    if connect_args:
+        kwargs["connect_args"] = connect_args
+    return kwargs
 
 
 settings = get_settings()

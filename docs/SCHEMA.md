@@ -7,7 +7,8 @@
 - Migrations: Alembic
 - Head revision: `8c4e1a92d6b1` (`allow reused inboxes to map per scenario`)
 - Previous revision: `0f0e215b5040` (`initial reliability lab schema`)
-- Live database `agentmail_lab` is at the current head
+- Live local database `agentmail_lab` is at the current head
+- Hosted Supabase AgentMail project was migrated to the same head on 2026-12-08; see [SUPABASE_DEPLOYMENT_CHECK.md](SUPABASE_DEPLOYMENT_CHECK.md)
 - Application tables: 19, plus Alembic’s `alembic_version`
 - JSON columns use `JSON` with a PostgreSQL `JSONB` variant
 

@@ -17,7 +17,7 @@ The backend loads `.env` and `../.env` through Pydantic Settings. Process enviro
 | `ANTHROPIC_API_KEY` | Yes if provider is `anthropic` | Anthropic model calls |
 | `NVIDIA_API_KEY` | Yes if provider is `nvidia` | NVIDIA NIM auth. Read only from the environment. |
 | `NVIDIA_MODEL` | Yes if provider is `nvidia` | NIM model id used by the probe and as the default when a config omits a model |
-| `DATABASE_URL` | Yes | SQLAlchemy URL. Local default is `postgresql+psycopg://localhost:5432/agentmail_lab`. Hosted deployments must use the provider URL; see [DEPLOYMENT.md](DEPLOYMENT.md). |
+| `DATABASE_URL` | Yes | SQLAlchemy URL. Local default is `postgresql+psycopg://localhost:5432/agentmail_lab`. Hosted deployments must use the provider URL with TLS. For Supabase on Vercel use the Transaction Pooler URL; see [DEPLOYMENT.md](DEPLOYMENT.md) and [SUPABASE_DEPLOYMENT_CHECK.md](SUPABASE_DEPLOYMENT_CHECK.md). |
 
 ## AgentMail
 

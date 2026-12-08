@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import logging
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,17 +14,33 @@ from app.models import *  # noqa: F401,F403
 from app.seed import seed_database
 from app.worker.runner import backfill_missing_execution_traces
 
+logger = logging.getLogger(__name__)
+
+
+def _is_serverless_runtime() -> bool:
+    return bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
+    serverless = _is_serverless_runtime()
     try:
-        seed_database(db)
-        backfill_missing_execution_traces(db)
-    finally:
-        db.close()
+        # Alembic owns schema on hosted deployments. Avoid DDL through the
+        # Supabase Transaction Pooler on every cold start.
+        if not serverless:
+            Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed_database(db)
+            if not serverless:
+                backfill_missing_execution_traces(db)
+        finally:
+            db.close()
+    except Exception:
+        # Keep the ASGI app alive so /health can report database status instead
+        # of crashing the whole Python process with FUNCTION_INVOCATION_FAILED.
+        logger.exception("Startup database initialization failed")
     yield
 
 

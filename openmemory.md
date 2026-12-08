@@ -41,6 +41,8 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - Worker: `docs/WORKER.md`
 - Environment: `docs/ENVIRONMENT.md`
 - Deployment: `docs/DEPLOYMENT.md`
+- Supabase check: `docs/SUPABASE_DEPLOYMENT_CHECK.md`
+- Post-deploy verification: `docs/POST_DEPLOYMENT_REPORT.md`
 - Dependencies: `docs/DEPENDENCIES.md`
 - AgentMail integration: `docs/AGENTMAIL_INTEGRATION.md`
 - Agent runtime: `docs/AGENT_RUNTIME.md`
@@ -79,3 +81,6 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - NVIDIA NIM is an OpenAI-compatible provider selected as `nvidia`; key and model come from `NVIDIA_API_KEY` and `NVIDIA_MODEL`
 - Vercel Services config lives in root `vercel.json`: frontend Next.js binds privately to FastAPI `app.main:app`; public `/api` and `/health` stay on the frontend proxy; `BACKEND_INTERNAL_URL` is injected by the binding
 - The worker loop is a persistent process and is not a Vercel Function; hosted `DATABASE_URL` must not use the local Mac Postgres default
+- Supabase Transaction Pooler uses SQLAlchemy NullPool, remote `sslmode=require`, and psycopg `prepare_threshold=None`; AgentMail Supabase schema is at Alembic head `8c4e1a92d6b1`
+- Encrypted Vercel env vars cannot be pulled locally; local `.env` stays on localhost Postgres
+- Production deploy `aefa943` frontend pages PASS but backend lifespan crashes on DB connect (`FUNCTION_INVOCATION_FAILED`); fix branch adds NullPool/SSL and serverless-safe lifespan
