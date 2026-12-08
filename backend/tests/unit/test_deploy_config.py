@@ -23,6 +23,34 @@ def test_normalize_database_url_converts_postgres_schemes_to_psycopg():
     assert normalize_database_url("sqlite:///./test.db") == "sqlite:///./test.db"
 
 
+def test_normalize_database_url_strips_spurious_at_signs_before_hostname():
+    from sqlalchemy.engine.url import make_url
+
+    # Extra @ before host is a common paste error; SQLAlchemy keeps "@aws-0-…"
+    repaired = normalize_database_url(
+        "postgresql://postgres.abc:secret@@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres"
+    )
+    assert (
+        repaired
+        == "postgresql+psycopg://postgres.abc:secret@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres?sslmode=require"
+    )
+    assert make_url(repaired).host == "aws-0-ap-northeast-1.pooler.supabase.com"
+    assert uses_transaction_pooler(repaired) is True
+
+    # Triple @ matches the live Vercel failure host '@@aws-0-…'
+    repaired_double = normalize_database_url(
+        "postgresql://postgres.abc:secret@@@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres"
+    )
+    assert make_url(repaired_double).host == "aws-0-ap-northeast-1.pooler.supabase.com"
+    assert "@@" not in make_url(repaired_double).host
+
+    # Netloc that is only @@host
+    repaired_bare = normalize_database_url(
+        "postgresql://@@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres"
+    )
+    assert make_url(repaired_bare).host == "aws-0-ap-northeast-1.pooler.supabase.com"
+
+
 def test_supabase_transaction_pooler_uses_null_pool_and_disables_prepared_statements():
     url = normalize_database_url(
         "postgresql://postgres.abc:secret@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres"

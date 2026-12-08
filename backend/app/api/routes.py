@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.agentmail.service import probe_rest_auth
@@ -52,10 +53,9 @@ def _owned_experiment(db: Session, experiment_id: str) -> Experiment:
 
 
 @router.get("/health")
-def health(db: Session = Depends(get_db)) -> dict:
-    db.execute(__import__("sqlalchemy").text("SELECT 1"))
+def health(db: Session = Depends(get_db)):
     settings = get_settings()
-    return {
+    payload = {
         "status": "ok",
         "database": "ok",
         "agentmail_api_key_configured": bool(settings.agentmail_api_key),
@@ -64,6 +64,13 @@ def health(db: Session = Depends(get_db)) -> dict:
         "nvidia_api_key_configured": bool(settings.nvidia_api_key),
         "nvidia_model_configured": bool(settings.nvidia_model),
     }
+    try:
+        db.execute(__import__("sqlalchemy").text("SELECT 1"))
+    except Exception:
+        payload["status"] = "degraded"
+        payload["database"] = "error"
+        return JSONResponse(payload, status_code=503)
+    return payload
 
 
 @router.get("/api/overview")

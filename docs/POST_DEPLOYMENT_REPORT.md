@@ -1,93 +1,100 @@
 # Post-deployment verification report
 
 Date: 2026-12-08  
-Production deployment: `dpl_379hPdqrfg2D46obU8wao47AY6yx`  
-URL: https://agentmail-ruby.vercel.app  
-Deployment alias: https://agentmail-fom0ia045-the-dream-protocol.vercel.app  
-Git commit deployed: `aefa9437d6fb8c6cc9cc0287202ca1b0381adae9` (`main`)  
-Commit message: Keep dashboard API auth on the server with a private FastAPI binding  
-Build: Ready in ~1m; frontend Next.js 15.5.29 + backend FastAPI Python 3.12  
+Scope: AgentMail Reliability Lab on Vercel Services + Supabase
 
-Do not treat the production deployment as healthy. Several critical runtime checks failed.
+## Deployments inspected
+
+| Role | Deployment | URL | Git commit | Notes |
+| --- | --- | --- | --- | --- |
+| Production | `dpl_379hPdqrfg2D46obU8wao47AY6yx` | https://agentmail-ruby.vercel.app | `aefa9437d6fb8c6cc9cc0287202ca1b0381adae9` (`main`) | Pre–pooler hardening; backend cold-start crash |
+| Preview (fix branch) | `dpl_os6ovqybsi8BnQJpkG3QQ4thDLq1` | https://agentmail-g1d69bygr-the-dream-protocol.vercel.app | `e9cbdfb760f4a0f0a9655c71ec55a0803c255a7b` (`fix/post-deploy-supabase-runtime`) | Lifespan survives DB failure; DB host still malformed until next Preview |
+| Follow-up branch tip | (pending after this report commit) | Preview after push | includes `@@` host sanitization + `/health` 503 | Do **not** promote to Production automatically |
+
+Probes used `vercel curl` because Preview has Vercel Deployment Protection (direct HTTP → 401).
 
 ## Summary
 
-Static dashboard pages render. Public `/api` and `/health` go through the Next.js frontend service and reach the private FastAPI backend over the service binding, but the backend Python process exits during lifespan startup while connecting to Postgres. Result: `FUNCTION_INVOCATION_FAILED` / HTTP 500.
+Frontend HTML shell renders on Production and Preview. Service binding routes `/health` and `/api/*` from the Next.js frontend to the private FastAPI backend. On Preview, the backend process **stays up** (lifespan catch + no `create_all` on serverless), non-DB routes respond, but every DB-backed request fails because `DATABASE_URL` resolves to host `@@aws-0-ap-northeast-1.pooler.supabase.com` (extra `@` characters in the connection string netloc).
 
-Supabase schema is at Alembic head `8c4e1a92d6b1` and empty of application rows. AgentMail MCP works independently through the operator plugin. No worker is deployed.
+`NVIDIA_API_KEY` is **not** present in Vercel project env (only `NVIDIA_MODEL` / `NVIDIA_BASE_URL`). Worker is not deployed. Live in-process MCP is unproven; operator AgentMail MCP `list_inboxes` works.
 
 ## Verification matrix
 
 | # | Check | Result | Evidence |
 | --- | --- | --- | --- |
-| 1 | Frontend loads and dashboard pages render | **PASS** | `GET / /experiments /scenarios /configurations /traces /failures /benchmarks /settings` all returned HTTP 200 HTML with expected headings |
-| 2 | `/health` returns 200 and confirms Supabase | **FAIL** | `GET https://agentmail-ruby.vercel.app/health` → `500 FUNCTION_INVOCATION_FAILED`. Runtime log: FastAPI/uvicorn `Application startup failed` during SQLAlchemy connection in lifespan |
-| 3 | `/api/overview` through Next.js proxy | **FAIL** | `GET /api/overview` → `500 FUNCTION_INVOCATION_FAILED`. Request appears on both frontend host and `backend.*.services.vercel-infra.com` |
-| 4 | FastAPI protected endpoints reject unauthenticated requests | **NOT TESTED** | Backend crashes before auth middleware can return `401`. Cannot prove `LAB_API_TOKEN` enforcement on the live deployment |
-| 5 | `BACKEND_INTERNAL_URL` binding present and functional | **PARTIAL** | Binding routes traffic: logs show backend service host receiving `/health` and `/api/*` from the frontend. Backend still crashes, so end-to-end functional success is not proven |
-| 6 | NVIDIA probe real completion | **NOT TESTED** | Depends on working `/api/integrations/nvidia/probe`. API paths currently 500 |
+| 1 | Frontend loads and dashboard pages render | **PASS** | Preview + Prod: `vercel curl` for `/ /experiments /scenarios /configurations /traces /failures /benchmarks /settings` → HTML 200, `len≈8–10k`, `<!DOCTYPE html>` |
+| 2 | `/health` returns 200 and confirms Supabase | **FAIL** | Preview: body `Internal Server Error` (21 bytes). Logs: `psycopg.OperationalError: failed to resolve host '@@aws-0-ap-northeast-1.pooler.supabase.com'`. Prod: `FUNCTION_INVOCATION_FAILED` on older commit |
+| 3 | `/api/overview` through Next.js proxy | **FAIL** | Preview: `Internal Server Error`. Logs show frontend host → `backend.*.services.vercel-infra.com` GET `/api/overview`, then SQLAlchemy connect fail on malformed host |
+| 4 | FastAPI protected endpoints reject unauthenticated requests | **PARTIAL** | `LAB_API_TOKEN` is set in Vercel (Preview+Production). Middleware runs (`require_lab_token` in stack traces). Public internet cannot call the private backend without the Next proxy (which attaches the token). Direct 401 without token was **not** observed live; unit test `test_lab_token_is_enforced_when_configured` covers the behavior |
+| 5 | `BACKEND_INTERNAL_URL` binding present and functional | **PASS** (routing) | Preview logs: every `/health` and `/api/*` hit appears on both frontend deployment host and `backend.4151687a….services.vercel-infra.com`. Non-DB route `POST /api/integrations/nvidia/probe` returned JSON through the proxy |
+| 6 | NVIDIA probe real completion | **FAIL** | Preview `POST /api/integrations/nvidia/probe` → `{"ok":false,"configured":false,"reason":"NVIDIA_API_KEY is not set"}`. Vercel env list has `NVIDIA_MODEL` and `NVIDIA_BASE_URL` but **no** `NVIDIA_API_KEY` |
 | 7 | Agent configurations create/save/retrieve | **FAIL** | `GET /api/agent-configurations` → 500. Supabase `agent_configurations` count = 0 |
-| 8 | Scenarios load and experiments submit | **FAIL** | `GET /api/datasets`, `/api/experiments`, `/api/scenarios` path via dashboard APIs → 500. Supabase `scenarios=0`, `experiments=0` |
-| 9 | Database records persist in Supabase | **PARTIAL** | Schema exists at `alembic_version=8c4e1a92d6b1` (20 tables). Application row counts are all 0 because the API never completed startup/seed |
-| 10 | AgentMail MCP initialize/discover/safe read | **PASS** (operator path) | AgentMail MCP `list_inboxes` returned 3 owned lab inboxes. This is the Cursor plugin path, not the deployed worker/runtime MCP client |
-| 11 | Traces and tool_invocations persist | **NOT TESTED** | Requires a successful agent/experiment run. Supabase `traces=0`, `tool_invocations=0` |
-| 12 | No secrets in frontend bundles/logs/API responses | **PASS** (frontend HTML) | Dashboard HTML for all main pages contained no matches for `LAB_API_TOKEN`, provider keys, `am_us_`, `nvapi-`, or postgres URLs. API JSON bodies were not inspectable because endpoints 500 with platform error text only |
-| 13 | Vercel build/runtime errors | **PARTIAL** | Build logs: no compile errors; deployment Ready. Runtime: repeated backend startup failures and `ImportError: cannot import name 'vc_handler' from 'vercel_runtime.vc_init'` after the process crashes |
+| 8 | Scenarios load and experiments submit | **FAIL** | `GET /api/scenarios`, `/api/datasets` → 500. Supabase `scenarios=0`, `experiments=0` |
+| 9 | Database records persist in Supabase | **PARTIAL** | Schema at Alembic head `8c4e1a92d6b1` via Supabase SQL. App tables empty (users/projects/scenarios/configs/experiments/traces/tool_invocations = 0). Persistence path not exercised because API cannot connect |
+| 10 | AgentMail MCP initialize/discover/safe read | **PASS** (operator path) / **NOT TESTED** (runtime) | Cursor AgentMail MCP `list_inboxes` → 3 lab inboxes (`determinedgroup150@`, `zealousbuilding42@`, `yellowspace121@`). Deployed worker/runtime MCP client path not executed |
+| 11 | Traces and tool_invocations persist | **NOT TESTED** | Requires successful agent/experiment run + worker. Supabase `traces=0`, `tool_invocations=0` |
+| 12 | No secrets in frontend bundles/logs/API responses | **PASS** (sampled) | Preview HTML for `/` and `/settings` and NVIDIA probe JSON: no matches for `LAB_API_TOKEN`, `nvapi-`, `am_us_`, postgres URLs, `sk-…`, `Bearer …`. Runtime logs show hostnames only, not passwords. Full JS chunk inventory not exhaustively scanned |
+| 13 | Vercel build/runtime errors | **PARTIAL** | Builds Ready. Preview runtime: repeated DB `OperationalError` on malformed host; lifespan logs `Startup database initialization failed` then continues. Prod: startup crash + prior `vc_handler` ImportError after exit. No frontend compile failures observed |
 
-## Root cause
+## Root cause (Preview)
 
-Production runs commit `aefa943`, which includes the private FastAPI binding and Next.js proxy, but not the later Supabase Transaction Pooler engine hardening.
+Connection string netloc contains extra `@` characters before the pooler hostname. SQLAlchemy/psycopg keep them and attempt DNS for `@@aws-0-ap-northeast-1.pooler.supabase.com` (`[Errno 16] Device or resource busy`).
 
-Runtime logs for `GET /health` and `GET /api/overview` show:
+Likely form that produces this host: `postgresql://USER:PASSWORD@@@aws-0-….pooler.supabase.com:6543/postgres` (three `@` after the password).
 
-1. SQLAlchemy pool checkout during FastAPI lifespan startup fails.
-2. uvicorn logs `Application startup failed. Exiting.`
-3. The Python process exits with status 1 → Vercel returns `FUNCTION_INVOCATION_FAILED`.
-4. A follow-on `ImportError: cannot import name 'vc_handler'...` appears after the crash.
+## Fixes on `fix/post-deploy-supabase-runtime`
 
-Contributing factors on the deployed commit:
+Already on Preview `e9cbdfb`:
 
-- No `NullPool` / `prepare_threshold=None` for Transaction Pooler / Vercel.
-- No automatic remote `sslmode=require` normalization.
-- Lifespan always runs `Base.metadata.create_all` + seed + backfill on cold start. DDL through a transaction pooler on every serverless invocation is unsafe and unnecessary once Alembic has migrated the schema.
+1. `NullPool` + `prepare_threshold=None` for Vercel / Transaction Pooler  
+2. Remote `sslmode=require` normalization  
+3. Serverless lifespan skips `create_all` / backfill; catches startup DB errors so ASGI stays alive  
 
-## Fixes prepared (not on Production)
+Added in this verification pass (commit after report):
 
-Branch target: `fix/post-deploy-supabase-runtime`
+4. `strip_spurious_database_host_at_signs` collapses `@@+` in `DATABASE_URL` netloc before engine create (repairs the live `@@aws-0-…` failure without printing secrets)  
+5. `/health` returns HTTP **503** JSON `{status: degraded, database: error, …}` instead of an uncaught 500 when `SELECT 1` fails  
+6. Classifier script flags `netloc_has_double_at` without dumping credentials  
 
-1. SQLAlchemy `NullPool` + psycopg `prepare_threshold=None` for Vercel/Transaction Pooler.
-2. Remote `DATABASE_URL` gets `sslmode=require` when missing.
-3. Serverless lifespan skips `create_all` and trace backfill; still idempotently seeds; catches startup DB errors so the ASGI app can stay up for `/health`.
-4. Docs: `SUPABASE_DEPLOYMENT_CHECK.md`, deployment/env notes, this report.
+Local verification: targeted + full `pytest` green after changes (see commit notes).
 
-Local verification of the fix branch:
+## Vercel env inventory (names only)
 
-- `pytest`: 81 passed, 2 skipped
-- `frontend npm run build`: succeeded
+Present (Encrypted, Production + Preview): `DATABASE_URL`, `LAB_API_TOKEN`, `AGENTMAIL_API_KEY`, `NVIDIA_BASE_URL`, `NVIDIA_MODEL`, `LAB_DRY_RUN`  
+
+**Missing:** `NVIDIA_API_KEY`  
+
+Encrypted values are not pullable in plaintext locally; host malformation was confirmed from runtime logs only.
 
 ## Commands used
 
 ```bash
-vercel ls agentmail
-vercel inspect dpl_379hPdqrfg2D46obU8wao47AY6yx --logs
-vercel logs dpl_379hPdqrfg2D46obU8wao47AY6yx --since 1h --status-code 500
-# HTTP probes against https://agentmail-ruby.vercel.app
-# Supabase SQL counts via management API
+vercel ls
+vercel logs dpl_os6ovqybsi8BnQJpkG3QQ4thDLq1 --since 1h --status-code 500 --expand
+vercel curl /health --deployment agentmail-g1d69bygr-the-dream-protocol.vercel.app --yes
+vercel curl /api/overview --deployment … --yes
+vercel curl /api/integrations/nvidia/probe -X POST --data '{}' --deployment … --yes
+vercel env ls
+# Supabase MCP execute_sql for alembic_version + counts
 # AgentMail MCP list_inboxes
 ```
 
 ## Remaining blockers
 
-1. **Production backend remains down** until the fix branch is deployed to a Preview (then promoted intentionally). Do not assume Production is fixed.
-2. **Confirm Vercel `DATABASE_URL` is the Supabase Transaction Pooler URL** (`*.pooler.supabase.com:6543`) with a working password and TLS. Encrypted env values cannot be inspected locally.
-3. **Seed/data bootstrap** has not run against Supabase (`users/projects/scenarios/configs` are 0). After the API starts, lifespan seed should populate defaults.
-4. **Worker is not deployed.** Experiments will stay `queued` until `python -m app.worker.loop` runs as a persistent process with the same database.
-5. **Live MCP execution inside the deployed lab runtime is unproven.** Operator MCP `list_inboxes` passed; the backend worker MCP client path was not exercised end-to-end.
-6. **NVIDIA probe unproven on Vercel.** Requires healthy API + `NVIDIA_API_KEY` + `NVIDIA_MODEL`.
-7. **Auth enforcement unproven on Vercel** until the backend stays up long enough to return 401 without the proxy token.
-8. **Supabase RLS is disabled** on public tables. Acceptable only while access is limited to the server DB password; enable RLS before any anon/authenticated client access.
-9. **Secondary Vercel runtime `vc_handler` ImportError** appears after startup crash; re-check after the lifespan/DB fix lands on Preview.
+1. **Confirm / repair `DATABASE_URL` in Vercel** so the netloc is `USER:PASSWORD@aws-0-….pooler.supabase.com:6543` (single `@` before host), Transaction Pooler, TLS. Redeploy Preview after the sanitizer commit; prefer fixing the env value even if code self-heals.  
+2. **Add `NVIDIA_API_KEY`** to Vercel (Preview/Production) if a real NVIDIA completion is required.  
+3. **Worker not deployed.** Experiments stay `queued` until `python -m app.worker.loop` (or equivalent persistent process) runs against the same database.  
+4. **Live MCP execution inside the lab runtime** (initialize → tools/list → safe read via worker/`AgentMailMcpClient`) is unproven; only the operator Cursor plugin path passed.  
+5. **Do not auto-promote to Production.** Production still runs `aefa943` without the pooler/lifespan/`@@` fixes until an intentional promotion.  
+6. **Seed/data bootstrap** has not run against Supabase (all app counts 0) until DB connectivity succeeds.  
+7. **Auth 401** not proven on the live private binding from the public internet (by design); keep `LAB_API_TOKEN` set.  
+8. **Supabase RLS** remains disabled on public tables; fine only while access is limited to the server DB password.  
+9. **OpenMemory MCP** was unavailable this session (`namespaceStatus: error`); project guide updated in-repo only.
 
 ## Pass/fail bottom line
 
-Production deployment is **not verified**. Frontend shell: PASS. Backend API/health/data path: FAIL. MCP operator read: PASS. Worker/live experiment/traces/NVIDIA: NOT TESTED or FAIL.
+Production: **not verified** (backend crash).  
+Preview: frontend **PASS**; binding **PASS**; backend process alive **PARTIAL**; database connectivity **FAIL** (`@@` host); NVIDIA real completion **FAIL** (missing key); configs/scenarios/experiments/traces **FAIL** / **NOT TESTED**; operator MCP read **PASS**; worker + runtime MCP **NOT TESTED**.  
+
+Do not treat the deployment as production-ready until Preview `/health` returns 200 with `database: ok`, NVIDIA probe completes with a real model response (if required), and a worker processes at least one dry-run experiment with persisted traces.

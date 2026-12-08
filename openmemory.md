@@ -70,6 +70,9 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - LAB_API_TOKEN, when set, protects API routes except health
 - Dashboard browser calls same-origin `/api/*`; Next.js proxies to FastAPI and attaches `LAB_API_TOKEN` on the server. Do not put the lab token in `NEXT_PUBLIC_` variables. On Vercel the backend has no public rewrite; the frontend calls it through `BACKEND_INTERNAL_URL`
 - From `backend/`, Pydantic loads `backend/.env` then root `.env`; an empty later value such as `NVIDIA_MODEL=` overrides a set earlier value
+- Vercel `DATABASE_URL` must not contain extra `@` before the pooler host; `normalize_database_url` collapses `@@+` in the netloc because SQLAlchemy/psycopg otherwise resolve hosts like `@@aws-0-….pooler.supabase.com`
+- Serverless FastAPI lifespan skips `create_all`/backfill, catches startup DB errors, and `/health` returns 503 `{database: error}` when Postgres is unreachable
+- Vercel Preview verification requires `vercel curl` when Deployment Protection is on; `NVIDIA_API_KEY` must be set separately from `NVIDIA_MODEL`
 - External send enablement requires approved_by human approval
 - Backup/restore scripts live in scripts/ and docs/BACKUP.md
 - Sensitive email retention policy is documented in docs/RETENTION.md

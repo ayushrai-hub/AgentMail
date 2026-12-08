@@ -1,4 +1,5 @@
 from functools import lru_cache
+import re
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -66,7 +67,27 @@ def normalize_database_url(url: str) -> str:
         url = "postgresql+psycopg://" + url[len("postgres://") :]
     elif url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://") :]
-    return ensure_database_ssl(url)
+    return ensure_database_ssl(strip_spurious_database_host_at_signs(url))
+
+
+def strip_spurious_database_host_at_signs(url: str) -> str:
+    """Repair extra `@` before the hostname from common connection-string paste errors.
+
+    urllib may still report a clean hostname, but SQLAlchemy/psycopg keep the extra
+    `@` characters and try to resolve hosts like `@@aws-0-….pooler.supabase.com`.
+    Collapse runs of `@` in the netloc to a single userinfo separator.
+    Never logs credentials.
+    """
+    if url.startswith("sqlite"):
+        return url
+    parsed = urlparse(url)
+    netloc = parsed.netloc
+    if "@@" not in netloc:
+        return url
+    collapsed = re.sub(r"@{2,}", "@", netloc).lstrip("@")
+    if not collapsed or collapsed == netloc:
+        return url
+    return urlunparse(parsed._replace(netloc=collapsed))
 
 
 def ensure_database_ssl(url: str) -> str:
@@ -84,7 +105,7 @@ def ensure_database_ssl(url: str) -> str:
 
 def uses_transaction_pooler(url: str) -> bool:
     parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
+    host = (parsed.hostname or "").lower().lstrip("@")
     if parsed.port == 6543:
         return True
     return "pooler.supabase.com" in host and parsed.port in {None, 6543}
