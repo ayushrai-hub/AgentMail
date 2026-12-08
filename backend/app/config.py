@@ -2,6 +2,7 @@ from functools import lru_cache
 import re
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -55,6 +56,23 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:3000"
     evaluation_version: str = "1.0.0"
     prompt_version: str = "1.0.0"
+
+    @field_validator(
+        "nvidia_model",
+        "nvidia_api_key",
+        "nvidia_base_url",
+        "agentmail_api_key",
+        "openai_api_key",
+        "anthropic_api_key",
+        "lab_api_token",
+        "database_url",
+        mode="before",
+    )
+    @classmethod
+    def strip_string_settings(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 @lru_cache

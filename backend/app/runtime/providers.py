@@ -332,7 +332,9 @@ async def probe_nvidia() -> dict[str, Any]:
             [{"role": "user", "content": "Reply with the single word pong."}],
             [],
             temperature=0,
-            max_tokens=8,
+            # Some NIM chat models emit reasoning_content before visible text and
+            # can exhaust a tiny max_tokens budget with an empty message.content.
+            max_tokens=256,
         )
     except ModelProviderError as exc:
         return {
@@ -342,7 +344,13 @@ async def probe_nvidia() -> dict[str, Any]:
             "reason": str(exc),
         }
     content = (response.content or "").strip()
-    return {
+    finish_reason = None
+    raw = response.raw if isinstance(response.raw, dict) else {}
+    try:
+        finish_reason = (((raw.get("choices") or [{}])[0]).get("finish_reason"))
+    except Exception:
+        finish_reason = None
+    payload: dict[str, Any] = {
         "ok": bool(content),
         "configured": True,
         "model": provider.model,
@@ -351,6 +359,14 @@ async def probe_nvidia() -> dict[str, Any]:
         "content": content[:200],
         "token_usage": response.token_usage,
     }
+    if finish_reason:
+        payload["finish_reason"] = finish_reason
+    if not content:
+        payload["reason"] = (
+            "NVIDIA returned an empty completion. Check NVIDIA_MODEL is a chat-capable "
+            "catalog id and that the key can access it."
+        )
+    return payload
 
 
 def build_provider(provider: str, model: str) -> ModelProvider:

@@ -73,6 +73,9 @@ Evaluation and observability platform for autonomous email agents on AgentMail. 
 - Vercel `DATABASE_URL` must not contain extra `@` before the pooler host; `normalize_database_url` collapses `@@+` in the netloc because SQLAlchemy/psycopg otherwise resolve hosts like `@@aws-0-….pooler.supabase.com`
 - Serverless FastAPI lifespan skips `create_all`/backfill, catches startup DB errors, and `/health` returns 503 `{database: error}` when Postgres is unreachable
 - Vercel Preview verification requires `vercel curl` when Deployment Protection is on; `NVIDIA_API_KEY` must be set separately from `NVIDIA_MODEL`
+- Local run: Postgres `agentmail_lab` on `:5432`, API `:8010`, Next `:3000`, worker via `python -m app.worker.loop` (tmux sessions `agentmail-api` / `agentmail-web` / `agentmail-worker` are convenient)
+- Empty `NVIDIA_MODEL=` in root `.env` overrides a nonempty `backend/.env`; Settings strip whitespace on key fields. Keep `LAB_API_TOKEN` identical in root `.env` and `frontend/.env.local`
+- Corrupt Next `.next` (`Cannot find module './887.js'`) → delete `frontend/.next` and restart `npm run dev`
 - External send enablement requires approved_by human approval
 - Backup/restore scripts live in scripts/ and docs/BACKUP.md
 - Sensitive email retention policy is documented in docs/RETENTION.md
